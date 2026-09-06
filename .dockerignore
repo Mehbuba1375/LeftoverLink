@@ -1,7 +1,0 @@
-.git
-node_modules
-vendor
-.env
-*.pdf
-.phpunit.result.cache
-storage/logs/*.log
