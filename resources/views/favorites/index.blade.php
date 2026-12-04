@@ -1,13 +1,12 @@
 @extends('layouts.app')
 
 @section('content')
-<div x-init="$store.marketplace.fetchFilteredFoods()" class="space-y-6 pb-12">
+<div x-init="$store.marketplace.fetchFilteredFoods(false)" class="space-y-4 pb-12">
 
     <!-- Page Title & Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200/60 pb-3">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-gray-200/60 pb-2">
         <div>
             <h1 class="text-2xl font-heading font-extrabold text-[#222222]">Your Saved Favorite Listings</h1>
-            <p class="text-xs text-[#666666]">Quick access to surplus meals and donations you have favorited</p>
         </div>
 
         <div class="flex items-center gap-2">
@@ -68,8 +67,19 @@
         </div>
     </div>
 
+    <!-- Nearest Listings Location Status / Permission Notice -->
+    <div x-show="$store.marketplace.locationLoading || $store.marketplace.locationNotice" x-cloak class="rounded-xl px-4 py-2.5 text-xs flex items-center justify-between gap-3 border" :class="$store.marketplace.locationNotice ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-[#2E7D32]'">
+        <div class="flex items-center gap-2">
+            <i class="fa-solid" :class="$store.marketplace.locationLoading ? 'fa-spinner fa-spin' : 'fa-location-crosshairs'"></i>
+            <span x-text="$store.marketplace.locationLoading ? 'Detecting your location for Nearest Listings...' : $store.marketplace.locationNotice"></span>
+        </div>
+        <button type="button" x-show="$store.marketplace.locationNotice" @click="$store.marketplace.locationNotice = ''" aria-label="Dismiss location notice" class="text-amber-700 hover:text-amber-900">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+
     <!-- Loading Indicator -->
-    <div x-show="$store.marketplace.loading" class="text-center py-12 space-y-3">
+    <div x-show="$store.marketplace.loading" x-cloak class="text-center py-12 space-y-3">
         <i class="fa-solid fa-circle-notch fa-spin text-2xl text-[#2E7D32]"></i>
         <p class="text-xs text-[#666666]">Fetching favorite food listings...</p>
     </div>
@@ -164,7 +174,7 @@
                             </div>
 
                             <!-- Action Buttons -->
-                            <div x-data="{ reserveModal: false, reserveQty: 1, ngoModal: false, ngoQty: 1 }" class="pt-1 space-y-2">
+                            <div class="pt-1 space-y-2">
                                 <template x-if="item.is_expired || item.quantity <= 0">
                                     <button disabled class="w-full py-2.5 bg-[#F5F5F5] text-[#666666] text-xs font-medium rounded-full cursor-not-allowed text-center">
                                         Unavailable
@@ -177,94 +187,43 @@
                                                 Reserve Food
                                             </a>
                                         @else
-                                            <!-- Reserve Food Button -->
-                                            <template x-if="(item.user_id || item.provider_id) !== {{ auth()->id() }}">
-                                                <button type="button" @click="reserveModal = true" class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
-                                                    Reserve Food
-                                                </button>
-                                            </template>
-                                            <template x-if="(item.user_id || item.provider_id) === {{ auth()->id() }}">
-                                                <button type="button" onclick="alert('You cannot reserve your own food listing.')" class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
-                                                    Reserve Food
-                                                </button>
-                                            </template>
-
-                                            <!-- Reserve Quantity Modal -->
-                                            <div x-show="reserveModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-                                                <div @click.outside="reserveModal = false" class="bg-white max-w-sm w-full p-6 rounded-2xl shadow-2xl space-y-4 text-left">
-                                                    <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-                                                        <h3 class="text-base font-heading font-bold text-[#222222]">Reserve <span x-text="item.food_name"></span></h3>
-                                                        <button type="button" @click="reserveModal = false" class="text-[#666666] hover:text-[#222222]"><i class="fa-solid fa-xmark"></i></button>
-                                                    </div>
-                                                    <form :action="'/foods/' + item.id + '/reserve'" method="POST" class="space-y-4">
-                                                        @csrf
-                                                        <div>
-                                                            <label class="block text-xs font-semibold text-[#222222] mb-1">Select Quantity (Available: <span x-text="item.quantity"></span>)</label>
-                                                            <div class="flex items-center gap-3">
-                                                                <button type="button" @click="if(reserveQty > 1) reserveQty--" class="w-9 h-9 rounded-lg bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-bold">-</button>
-                                                                <input type="number" name="quantity" x-model="reserveQty" min="1" :max="item.quantity" required class="w-20 text-center py-2 bg-[#F5F5F5] border border-gray-200 rounded-lg text-sm font-bold text-[#222222]">
-                                                                <button type="button" @click="if(reserveQty < item.quantity) reserveQty++" class="w-9 h-9 rounded-lg bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-bold">+</button>
-                                                            </div>
-                                                        </div>
-
-                                                        <div>
-                                                            <label class="block text-xs font-semibold text-[#222222] mb-1">Preferred Pickup Date</label>
-                                                            <input type="date" name="preferred_pickup_date" min="{{ date('Y-m-d') }}" value="{{ date('Y-m-d') }}" required class="w-full px-3 py-2 bg-[#F5F5F5] border border-gray-200 rounded-xl text-xs text-[#222222]">
-                                                        </div>
-
-                                                        <div>
-                                                            <div class="flex justify-between items-center mb-1">
-                                                                <label class="block text-xs font-semibold text-[#222222]">Preferred Pickup Time</label>
-                                                                <span class="text-[10px] text-[#2E7D32] font-medium" x-text="'Window: ' + (item.pickup_window || 'Flexible')"></span>
-                                                            </div>
-                                                            <input type="time" name="preferred_pickup_time" :min="item.pickup_start_time || '00:00'" :max="item.pickup_end_time || '23:59'" required class="w-full px-3 py-2 bg-[#F5F5F5] border border-gray-200 rounded-xl text-xs text-[#222222]">
-                                                        </div>
-
-                                                        <div class="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                                                            <button type="button" @click="reserveModal = false" class="px-4 py-2 bg-[#F5F5F5] text-[#222222] text-xs font-medium rounded-full">Cancel</button>
-                                                            <button type="submit" class="px-5 py-2 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full shadow-md">Confirm Reservation</button>
-                                                        </div>
-                                                    </form>
-                                                </div>
-                                            </div>
-
-                                            <!-- Additional Request Collection Button for NGOs on Donated Food -->
                                             @if(auth()->user()->isNgo())
                                                 <template x-if="item.donation_status">
                                                     <div>
-                                                        <button type="button" @click="ngoModal = true" class="block w-full py-2 bg-[#2E7D32] hover:bg-[#256928] text-white text-xs font-medium rounded-full text-center shadow-xs transition-all mt-2">
+                                                        <button type="button" @click.stop.prevent="$store.marketplace.openNgoModal(item)" class="block w-full py-2.5 bg-[#2E7D32] hover:bg-[#256928] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#2E7D32]/20 hover:scale-105 transition-all">
                                                             <i class="fa-solid fa-hand-holding-heart mr-1"></i> Request Collection
                                                         </button>
-
-                                                        <!-- NGO Request Quantity Modal -->
-                                                        <div x-show="ngoModal" x-cloak class="fixed inset-0 z-50 overflow-y-auto bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-                                                            <div @click.outside="ngoModal = false" class="bg-white max-w-sm w-full p-6 rounded-2xl shadow-2xl space-y-4 text-left">
-                                                                <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-                                                                    <h3 class="text-base font-heading font-bold text-[#222222]">Request Donation: <span x-text="item.food_name"></span></h3>
-                                                                    <button type="button" @click="ngoModal = false" class="text-[#666666] hover:text-[#222222]"><i class="fa-solid fa-xmark"></i></button>
-                                                                </div>
-                                                                <form :action="'/foods/' + item.id + '/request'" method="POST" class="space-y-4">
-                                                                    @csrf
-                                                                    <div>
-                                                                        <label class="block text-xs font-semibold text-[#222222] mb-1">Requested Quantity (Available: <span x-text="item.quantity"></span>)</label>
-                                                                        <div class="flex items-center gap-3">
-                                                                            <button type="button" @click="if(ngoQty > 1) ngoQty--" class="w-9 h-9 rounded-lg bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-bold">-</button>
-                                                                            <input type="number" name="quantity" x-model="ngoQty" min="1" :max="item.quantity" required class="w-20 text-center py-2 bg-[#F5F5F5] border border-gray-200 rounded-lg text-sm font-bold text-[#222222]">
-                                                                            <button type="button" @click="if(ngoQty < item.quantity) ngoQty++" class="w-9 h-9 rounded-lg bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-bold">+</button>
-                                                                        </div>
-                                                                    </div>
-                                                                    <div>
-                                                                        <label class="block text-xs font-semibold text-[#222222] mb-1">Organization Message / Notes (Optional)</label>
-                                                                        <textarea name="notes" rows="2" placeholder="Describe distribution plan or notes for donor..." class="w-full px-3 py-2 bg-[#F5F5F5] border border-gray-200 rounded-xl text-xs text-[#222222]"></textarea>
-                                                                    </div>
-                                                                    <div class="flex justify-end gap-2 pt-2 border-t border-gray-100">
-                                                                        <button type="button" @click="ngoModal = false" class="px-4 py-2 bg-[#F5F5F5] text-[#222222] text-xs font-medium rounded-full">Cancel</button>
-                                                                        <button type="submit" class="px-5 py-2 bg-[#2E7D32] hover:bg-[#256928] text-white text-xs font-medium rounded-full shadow-md">Submit Request</button>
-                                                                    </div>
-                                                                </form>
-                                                            </div>
-                                                        </div>
                                                     </div>
+                                                </template>
+                                                <template x-if="!item.donation_status">
+                                                    <div>
+                                                        <template x-if="(item.user_id || item.provider_id) !== {{ auth()->id() }}">
+                                                            <button type="button"
+                                                                    @click.stop.prevent="$store.marketplace.openReserveModal(item)"
+                                                                    class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
+                                                                Reserve Food
+                                                            </button>
+                                                        </template>
+                                                        <template x-if="(item.user_id || item.provider_id) === {{ auth()->id() }}">
+                                                            <button type="button" onclick="alert('You cannot reserve your own food listing.')" class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
+                                                                Reserve Food
+                                                            </button>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            @else
+                                                <!-- Reserve Food Button (Dispatches to shared viewport-level modal) -->
+                                                <template x-if="(item.user_id || item.provider_id) !== {{ auth()->id() }}">
+                                                    <button type="button"
+                                                            @click.stop.prevent="$store.marketplace.openReserveModal(item)"
+                                                            class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
+                                                        Reserve Food
+                                                    </button>
+                                                </template>
+                                                <template x-if="(item.user_id || item.provider_id) === {{ auth()->id() }}">
+                                                    <button type="button" onclick="alert('You cannot reserve your own food listing.')" class="block w-full py-2.5 bg-[#EF4444] hover:bg-[#DC2626] text-white text-xs font-medium rounded-full text-center shadow-md shadow-[#EF4444]/20 hover:scale-105 transition-all">
+                                                        Reserve Food
+                                                    </button>
                                                 </template>
                                             @endif
                                         @endguest
@@ -302,6 +261,7 @@
                 @foreach($favoriteFoods as $food)
                     <x-food-card :item="[
                         'id' => $food->id,
+                        'user_id' => $food->user_id,
                         'food_name' => $food->food_name,
                         'category' => $food->category,
                         'quantity' => $food->quantity,
@@ -309,6 +269,8 @@
                         'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : 'N/A',
                         'expiration_time_raw' => $food->expiration_time,
                         'pickup_window' => $food->pickup_window,
+                        'pickup_start_time' => $food->pickup_start_time ? \Carbon\Carbon::parse($food->pickup_start_time)->format('H:i') : null,
+                        'pickup_end_time' => $food->pickup_end_time ? \Carbon\Carbon::parse($food->pickup_end_time)->format('H:i') : null,
                         'donation_status' => $food->donation_status,
                         'image_url' => $food->image ? asset('storage/' . $food->image) : asset('images/default-food.png'),
                         'provider_name' => $food->user ? $food->user->name : 'Food Provider',

@@ -58,8 +58,17 @@ class FoodController extends Controller
      */
     public function store(Request $request)
     {
+        $user = auth()->user();
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+        if (!$user->isProvider() && !$user->isAdmin()) {
+            return response()->json(['message' => 'Only food providers or administrators can create food listings.'], 403);
+        }
+
         $validated = $request->validate([
             'food_name' => 'required|string|max:255',
+            'description' => 'nullable|string',
             'category' => 'required|string|max:255',
             'quantity' => 'required|integer|min:1',
             'price' => 'required|numeric|min:0',
@@ -79,7 +88,7 @@ class FoodController extends Controller
             $validated['pickup_window'] = "{$startFormatted} – {$endFormatted}";
         }
 
-        $validated['user_id'] = auth()->id() ?? $request->input('user_id');
+        $validated['user_id'] = $user->id;
 
         if ($request->hasFile('image')) {
             $path = $request->file('image')->store('food-images', 'public');
@@ -117,13 +126,22 @@ class FoodController extends Controller
      */
     public function update(Request $request, $id)
     {
+        $user = auth()->user();
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         $food = Food::find($id);
 
         if (!$food) {
             return response()->json(['message' => 'Food not found.'], 404);
         }
 
-        if (auth()->check() && $food->user_id !== auth()->id() && !auth()->user()->isAdmin()) {
+        if (!$user->isProvider() && !$user->isAdmin()) {
+            return response()->json(['message' => 'Unauthorized action.'], 403);
+        }
+
+        if ((int) $food->user_id !== (int) $user->id && !$user->isAdmin()) {
             return response()->json(['message' => 'Unauthorized action.'], 403);
         }
 
@@ -165,13 +183,22 @@ class FoodController extends Controller
      */
     public function destroy($id)
     {
+        $user = auth()->user();
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         $food = Food::find($id);
 
         if (!$food) {
             return response()->json(['message' => 'Food not found.'], 404);
         }
 
-        if (auth()->check() && $food->user_id !== auth()->id() && !auth()->user()->isAdmin()) {
+        if (!$user->isProvider() && !$user->isAdmin()) {
+            return response()->json(['message' => 'Unauthorized action.'], 403);
+        }
+
+        if ((int) $food->user_id !== (int) $user->id && !$user->isAdmin()) {
             return response()->json(['message' => 'Unauthorized action.'], 403);
         }
 

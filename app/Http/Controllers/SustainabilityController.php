@@ -25,13 +25,13 @@ class SustainabilityController extends Controller
         $completedCount = $completedReservations->count();
         $completedQuantity = $completedReservations->sum('quantity');
 
-        // Total approved NGO food requests (successful donations)
-        $approvedRequests = FoodRequest::where('status', FoodRequest::STATUS_APPROVED)->get();
-        $approvedCount = $approvedRequests->count();
-        $approvedQuantity = $approvedRequests->sum('quantity');
+        // Total completed NGO food requests (confirmed donated food collections)
+        $completedNgoRequests = FoodRequest::where('status', FoodRequest::STATUS_COMPLETED)->get();
+        $completedNgoCount = $completedNgoRequests->count();
+        $completedNgoQuantity = $completedNgoRequests->sum('quantity');
 
-        // Total meals rescued = completed reservation quantities + approved NGO request quantities
-        $totalMealsRescued = $completedQuantity + $approvedQuantity;
+        // Total meals rescued = completed reservation quantities + completed NGO donation quantities
+        $totalMealsRescued = $completedQuantity + $completedNgoQuantity;
 
         // Estimated food waste reduced (kg) — average 0.5 kg per meal portion
         $avgWeightPerMeal = 0.5;
@@ -47,7 +47,7 @@ class SustainabilityController extends Controller
 
         // Community members served (unique consumers + NGOs with completed transactions)
         $consumerIds = $completedReservations->pluck('user_id')->unique();
-        $ngoIds = $approvedRequests->pluck('user_id')->unique();
+        $ngoIds = $completedNgoRequests->pluck('user_id')->unique();
         $communityMembers = $consumerIds->merge($ngoIds)->unique()->count();
 
         // Active food providers (providers with at least one active listing)
@@ -55,8 +55,11 @@ class SustainabilityController extends Controller
             ->distinct('user_id')
             ->count('user_id');
 
+        // Total participating NGOs (distinct registered users with role 'ngo')
+        $participatingNgos = User::where('role', 'ngo')->count();
+
         // Total transactions
-        $totalTransactions = $completedCount + $approvedCount;
+        $totalTransactions = $completedCount + $completedNgoCount;
 
         // ─── Monthly Trends (Last 6 Months) ─────────────────────
 
@@ -70,8 +73,8 @@ class SustainabilityController extends Controller
                 ->whereBetween('completed_at', [$monthStart, $monthEnd])
                 ->sum('quantity');
 
-            $monthRequests = FoodRequest::where('status', FoodRequest::STATUS_APPROVED)
-                ->whereBetween('approved_at', [$monthStart, $monthEnd])
+            $monthRequests = FoodRequest::where('status', FoodRequest::STATUS_COMPLETED)
+                ->whereBetween('completed_at', [$monthStart, $monthEnd])
                 ->sum('quantity');
 
             $monthlyData[] = [
@@ -92,9 +95,10 @@ class SustainabilityController extends Controller
             'water_saved' => $waterSaved,
             'community_members' => $communityMembers,
             'active_providers' => $activeProviders,
+            'participating_ngos' => $participatingNgos,
             'total_transactions' => $totalTransactions,
             'completed_pickups' => $completedCount,
-            'ngo_donations' => $approvedCount,
+            'ngo_donations' => $completedNgoCount,
         ];
 
         return view('sustainability.dashboard', compact('stats', 'monthlyData', 'maxMonthlyMeals'));

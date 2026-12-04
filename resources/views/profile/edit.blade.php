@@ -6,7 +6,6 @@
     <div class="flex items-center justify-between border-b border-gray-200/60 pb-4">
         <div>
             <h1 class="text-2xl font-heading font-bold text-[#222222]">Profile Settings</h1>
-            <p class="text-xs text-[#666666]">Update personal details, upload profile picture, and change password</p>
         </div>
         <span class="px-3 py-1 rounded-full text-xs font-bold bg-[#2E7D32]/10 text-[#2E7D32] uppercase">
             {{ ucfirst(str_replace('_', ' ', $user->role)) }}

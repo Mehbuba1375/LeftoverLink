@@ -1,13 +1,12 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="space-y-8 pb-12">
+<div class="space-y-5 pb-12">
 
     {{-- Page Header --}}
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-200/60 pb-4">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-200/60 pb-3">
         <div>
             <h1 class="text-2xl font-heading font-extrabold text-[#222222]">Sustainability Dashboard</h1>
-            <p class="text-xs text-[#666666]">Monitor our collective environmental impact and food rescue statistics</p>
         </div>
         <div class="flex items-center gap-2">
             <span class="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#2E7D32]/10 text-[#2E7D32] flex items-center gap-1.5">
@@ -39,8 +38,8 @@
         <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex flex-col justify-between hover:shadow-md transition-shadow">
             <div class="flex items-center justify-between">
                 <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Waste Reduced</span>
-                <div class="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center text-amber-600">
-                    <i class="fa-solid fa-trash-can-slash text-lg"></i>
+                <div class="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center overflow-hidden">
+                    <img src="{{ asset('images/waste-reduced.svg') }}" alt="Food waste reduced" class="w-7 h-7 object-contain">
                 </div>
             </div>
             <div class="mt-4">
@@ -170,7 +169,7 @@
     </div>
 
     {{-- Platform Community Statistics --}}
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
         
         <!-- Served Members -->
         <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex items-center gap-4 hover:shadow-md transition-shadow">
@@ -193,6 +192,18 @@
                 <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Active Food Providers</span>
                 <h3 class="text-2xl font-heading font-extrabold text-[#222222] mt-0.5">{{ number_format($stats['active_providers']) }}</h3>
                 <p class="text-[10px] text-[#666666] mt-0.5">Restaurants and bakeries providing surplus items</p>
+            </div>
+        </div>
+
+        <!-- Total Participating NGOs -->
+        <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex items-center gap-4 hover:shadow-md transition-shadow">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 flex items-center justify-center text-[#2E7D32]">
+                <i class="fa-solid fa-hand-holding-heart text-xl"></i>
+            </div>
+            <div>
+                <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Total Participating NGOs</span>
+                <h3 class="text-2xl font-heading font-extrabold text-[#222222] mt-0.5">{{ number_format($stats['participating_ngos']) }}</h3>
+                <p class="text-[10px] text-[#666666] mt-0.5">Registered NGO partners rescuing surplus donations</p>
             </div>
         </div>
     </div>

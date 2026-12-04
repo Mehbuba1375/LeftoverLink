@@ -7,6 +7,7 @@ use App\Models\Payment;
 use App\Models\Reservation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class SSLCommerzPaymentTest extends TestCase
@@ -45,27 +46,53 @@ class SSLCommerzPaymentTest extends TestCase
 
     public function test_consumer_can_initiate_sslcommerz_payment()
     {
-        $response = $this->actingAs($this->consumer)
-            ->post(route('payment.initiate'), [
-                'food_id' => $this->paidFood->id,
-                'quantity' => 2,
-                'preferred_pickup_date' => now()->addDay()->format('Y-m-d'),
-                'preferred_pickup_time' => '14:00',
-                'notes' => 'Please pack securely',
-            ]);
+        // Step 1: Consumer submits reservation (unpaid, pending_approval)
+        $this->actingAs($this->consumer)->post(route('reservations.store', $this->paidFood->id), [
+            'quantity' => 2,
+            'preferred_pickup_date' => now()->addDay()->format('Y-m-d'),
+            'preferred_pickup_time' => '14:00',
+            'notes' => 'Please pack securely',
+        ])->assertRedirect(route('reservations.history_dashboard'));
 
-        $response->assertRedirect();
-        
+        $reservation = Reservation::where('user_id', $this->consumer->id)->latest('id')->firstOrFail();
+
+        // Step 2: Payment is blocked before provider approval
+        $this->actingAs($this->consumer)
+            ->post(route('payment.pay_reservation', $reservation->id))
+            ->assertSessionHas('error');
+        $this->assertEquals(0, Payment::count());
+
+        // Step 3: Provider approves reservation
+        $this->actingAs($this->provider)
+            ->post(route('reservations.approve', $reservation->id))
+            ->assertSessionHas('success');
+
+        // Step 4: Consumer selects Pay Now after approval
+        Http::fake([
+            '*gwprocess/v4/api.php*' => Http::response([
+                'status' => 'SUCCESS',
+                'GatewayPageURL' => 'https://sandbox.sslcommerz.com/gwprocess/v4/pay/ssl-test',
+            ], 200),
+        ]);
+
+        $response = $this->actingAs($this->consumer)
+            ->post(route('payment.pay_reservation', $reservation->id));
+
+        $response->assertRedirect('https://sandbox.sslcommerz.com/gwprocess/v4/pay/ssl-test');
+
         $this->assertDatabaseHas('reservations', [
+            'id' => $reservation->id,
             'user_id' => $this->consumer->id,
             'food_id' => $this->paidFood->id,
             'quantity' => 2,
+            'payment_method' => Reservation::PAYMENT_METHOD_SSLCOMMERZ,
             'payment_status' => 'pending',
         ]);
 
         $this->assertDatabaseHas('payments', [
             'user_id' => $this->consumer->id,
             'food_id' => $this->paidFood->id,
+            'reservation_id' => $reservation->id,
             'amount' => 500.00,
             'currency' => 'BDT',
             'status' => Payment::STATUS_PENDING,
@@ -96,6 +123,19 @@ class SSLCommerzPaymentTest extends TestCase
         ]);
 
         $reservation->update(['payment_id' => $payment->id]);
+
+        Http::fake([
+            '*validationserverAPI.php*' => Http::response([
+                'status' => 'VALID',
+                'tran_id' => 'TXN_TEST_12345',
+                'val_id' => 'VAL_99887766',
+                'amount' => '250.00',
+                'currency' => 'BDT',
+                'card_type' => 'SSLCOMMERZ-BKASH',
+                'card_no' => '017****1234',
+                'bank_tran_id' => 'BANK_889900',
+            ], 200),
+        ]);
 
         $response = $this->post(route('payment.success'), [
             'tran_id' => 'TXN_TEST_12345',

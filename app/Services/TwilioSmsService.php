@@ -109,8 +109,12 @@ class TwilioSmsService
             return;
         }
 
-        $message = "LeftoverLink: Your reservation for \"{$food->food_name}\" (x{$reservation->quantity}) has been confirmed! "
-            . "Please pick it up during the pickup window.";
+        if ($reservation->isPendingApproval()) {
+            $message = "LeftoverLink: Your reservation request for \"{$food->food_name}\" (x{$reservation->quantity}) has been submitted and is waiting for provider approval.";
+        } else {
+            $message = "LeftoverLink: Your reservation for \"{$food->food_name}\" (x{$reservation->quantity}) has been confirmed! "
+                . "Please pick it up during the pickup window.";
+        }
 
         if ($reservation->preferred_pickup_date) {
             $message .= " Preferred pickup: {$reservation->formatted_preferred_schedule}.";
@@ -186,11 +190,48 @@ class TwilioSmsService
             return;
         }
 
-        $schedule = $reservation->formatted_approved_schedule ?? 'a new time';
-        $message = "LeftoverLink: The provider has adjusted your pickup schedule for \"{$food->food_name}\". "
-            . "New pickup: {$schedule}. Please plan accordingly.";
+        $schedule = $reservation->formatted_proposed_schedule ?? $reservation->formatted_approved_schedule ?? 'a new time';
+        $message = "LeftoverLink: The provider proposed a new meetup time for \"{$food->food_name}\": {$schedule}. "
+            . "Please open Reservation History to approve this meetup time.";
 
         $this->sendSms($user->phone, $message);
+    }
+
+    /**
+     * SMS to consumer: Provider approved the reservation.
+     */
+    public function sendReservationApproved(Reservation $reservation): void
+    {
+        $user = $reservation->user;
+        $food = $reservation->food;
+
+        if (!$user || !$food || empty($user->phone)) {
+            return;
+        }
+
+        $schedule = $reservation->formatted_approved_schedule ?? $food->pickup_window ?? 'the pickup window';
+        $message = "LeftoverLink: Good news! Your reservation for \"{$food->food_name}\" has been approved (Meetup: {$schedule}). "
+            . "Visit Reservation History to choose your payment method or prepare for pickup.";
+
+        $this->sendSms($user->phone, $message);
+    }
+
+    /**
+     * SMS to provider: Customer approved the proposed meetup schedule.
+     */
+    public function sendScheduleAcceptedToProvider(Reservation $reservation): void
+    {
+        $food = $reservation->food;
+        $provider = $food ? $food->user : null;
+
+        if (!$food || !$provider || empty($provider->phone)) {
+            return;
+        }
+
+        $schedule = $reservation->formatted_approved_schedule ?? 'the proposed time';
+        $message = "LeftoverLink: The customer accepted your proposed meetup time for \"{$food->food_name}\" ({$schedule}). Reservation is now approved.";
+
+        $this->sendSms($provider->phone, $message);
     }
 
     /**
@@ -205,10 +246,48 @@ class TwilioSmsService
             return;
         }
 
+        $schedule = $foodRequest->formatted_approved_schedule ?? $food->pickup_window ?? 'the pickup window';
         $message = "LeftoverLink: Your food collection request for \"{$food->food_name}\" (x{$foodRequest->quantity}) "
-            . "has been approved! Please coordinate pickup with the provider.";
+            . "has been approved (Pickup: {$schedule})! Please coordinate pickup with the provider.";
 
         $this->sendSms($user->phone, $message);
+    }
+
+    /**
+     * SMS to NGO: Provider proposed a new pickup schedule.
+     */
+    public function sendNgoScheduleAdjusted(FoodRequest $foodRequest): void
+    {
+        $user = $foodRequest->user;
+        $food = $foodRequest->food;
+
+        if (!$user || !$food || empty($user->phone)) {
+            return;
+        }
+
+        $schedule = $foodRequest->formatted_proposed_schedule ?? 'a new time';
+        $message = "LeftoverLink: The provider proposed a new pickup time for your NGO collection request \"{$food->food_name}\": {$schedule}. "
+            . "Please open NGO Requests to confirm this pickup time.";
+
+        $this->sendSms($user->phone, $message);
+    }
+
+    /**
+     * SMS to Provider: NGO confirmed the proposed pickup schedule.
+     */
+    public function sendNgoScheduleAcceptedToProvider(FoodRequest $foodRequest): void
+    {
+        $food = $foodRequest->food;
+        $provider = $food ? $food->user : null;
+
+        if (!$food || !$provider || empty($provider->phone)) {
+            return;
+        }
+
+        $schedule = $foodRequest->formatted_approved_schedule ?? 'the proposed time';
+        $message = "LeftoverLink: The partner NGO confirmed your proposed pickup time for \"{$food->food_name}\" ({$schedule}). Request is now approved.";
+
+        $this->sendSms($provider->phone, $message);
     }
 
     /**

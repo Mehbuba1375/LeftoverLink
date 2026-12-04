@@ -25,7 +25,7 @@ class SendPickupReminders extends Command
     {
         $tomorrow = now()->addDay()->toDateString();
 
-        $reservations = Reservation::where('status', Reservation::STATUS_RESERVED)
+        $reservations = Reservation::whereIn('status', Reservation::ACTIVE_STATUSES)
             ->where('approved_pickup_date', $tomorrow)
             ->with(['user', 'food'])
             ->get();

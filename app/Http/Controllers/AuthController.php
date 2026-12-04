@@ -107,7 +107,7 @@ class AuthController extends Controller
     protected function redirectBasedOnRole(User $user)
     {
         return match ($user->role) {
-            'food_provider' => redirect()->route('provider.dashboard'),
+            'food_provider' => redirect()->intended(route('provider.reservations')),
             'admin' => redirect()->route('admin.dashboard'),
             default => redirect()->route('marketplace.index'),
         };
