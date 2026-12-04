@@ -3,8 +3,20 @@
 @section('content')
 <div x-data="{ 
     editModal: false, 
-    editItem: { id: null, food_name: '', category: '', quantity: 1, price: 0, expiration_time: '', pickup_start_time: '10:00', pickup_end_time: '14:00', donation_status: false }
+    validCategories: {{ \Illuminate\Support\Js::from(\App\Models\Food::CATEGORIES) }},
+    editItem: { id: null, food_name: '', description: '', category: '', original_category: '', quantity: 1, approximate_weight: '', price: 0, expiration_time: '', pickup_start_time: '10:00', pickup_end_time: '14:00', donation_status: false }
 }" class="space-y-6 pb-12">
+
+    @if ($errors->any())
+        <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs space-y-1">
+            <p class="font-bold flex items-center gap-1.5"><i class="fa-solid fa-circle-exclamation text-sm"></i> Could not save listing changes:</p>
+            <ul class="list-disc list-inside space-y-0.5 text-[11px]">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
 
     <!-- Quick Stat Badges -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -107,6 +119,11 @@
                                 </span>
                                 <span class="font-medium text-[#222222]">{{ $item->quantity }} items remaining</span>
                             </div>
+                            @if($item->approximate_weight !== null)
+                                <p class="truncate"><i class="fa-solid fa-weight-hanging mr-1 text-[#666666]"></i> Approx. weight: {{ $item->formatted_approximate_weight }} kg / unit</p>
+                            @else
+                                <p class="truncate text-[11px] text-gray-400 italic"><i class="fa-solid fa-weight-hanging mr-1"></i> Weight not specified</p>
+                            @endif
                             <p class="truncate"><i class="fa-solid fa-clock mr-1 text-[#666666]"></i> {{ $item->pickup_window }}</p>
                             <p class="truncate text-[11px] text-[#666666]">Expires: {{ $item->expiration_time ? $item->expiration_time->format('M d, Y h:i A') : 'N/A' }}</p>
                         </div>
@@ -122,9 +139,12 @@
                             <button @click="
                                 editItem = {
                                     id: {{ $item->id }},
-                                    food_name: '{{ addslashes($item->food_name) }}',
-                                    category: '{{ addslashes($item->category) }}',
+                                    food_name: {{ \Illuminate\Support\Js::from($item->food_name) }},
+                                    description: {{ \Illuminate\Support\Js::from($item->description ?? '') }},
+                                    category: {{ \Illuminate\Support\Js::from(in_array($item->category, \App\Models\Food::CATEGORIES, true) ? $item->category : '') }},
+                                    original_category: {{ \Illuminate\Support\Js::from($item->category) }},
                                     quantity: {{ $item->quantity }},
+                                    approximate_weight: {{ $item->approximate_weight !== null ? (float) $item->approximate_weight : "''" }},
                                     price: {{ $item->price }},
                                     expiration_time: '{{ $item->expiration_time ? $item->expiration_time->format('Y-m-d\TH:i') : '' }}',
                                     pickup_start_time: '{{ $item->pickup_start_time ? \Carbon\Carbon::parse($item->pickup_start_time)->format('H:i') : '10:00' }}',
@@ -172,17 +192,24 @@
                         <input type="text" name="food_name" x-model="editItem.food_name" required class="w-full px-4 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222]">
                     </div>
 
+                    <div class="sm:col-span-2">
+                        <label class="block text-xs font-semibold text-[#222222] mb-1">Food Description / Notes</label>
+                        <textarea name="description" rows="3" x-model="editItem.description"
+                                  placeholder="Provide details about food ingredients, packaging, dietary information, or pickup notes..."
+                                  class="w-full px-4 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222]"></textarea>
+                    </div>
+
                     <div>
                         <label class="block text-xs font-semibold text-[#222222] mb-1">Category *</label>
                         <select name="category" x-model="editItem.category" required class="w-full px-4 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222]">
-                            <option value="Bakery & Pastries">Bakery & Pastries</option>
-                            <option value="Prepared Meals">Prepared Meals</option>
-                            <option value="Fresh Produce">Fresh Produce</option>
-                            <option value="Dairy & Eggs">Dairy & Eggs</option>
-                            <option value="Beverages">Beverages</option>
-                            <option value="Groceries & Snacks">Groceries & Snacks</option>
-                            <option value="Other">Other</option>
+                            <option value="" disabled>Select a category</option>
+                            @foreach(\App\Models\Food::CATEGORIES as $cat)
+                                <option value="{{ $cat }}">{{ $cat }}</option>
+                            @endforeach
                         </select>
+                        <p x-show="editItem.original_category && !validCategories.includes(editItem.original_category)" x-cloak class="text-[11px] text-amber-600 mt-1">
+                            Previous category (<span x-text="editItem.original_category"></span>) must be updated to a current category.
+                        </p>
                     </div>
 
                     <div>
@@ -211,6 +238,13 @@
                     <div>
                         <label class="block text-xs font-semibold text-[#222222] mb-1">Last Pickup Time *</label>
                         <input type="time" name="pickup_end_time" x-model="editItem.pickup_end_time" required class="w-full px-4 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222]">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-[#222222] mb-1">Approximate Weight (kg) *</label>
+                        <input type="number" step="any" min="0.001" name="approximate_weight" x-model="editItem.approximate_weight" required
+                               placeholder="e.g. 0.5 (per unit)"
+                               class="w-full px-4 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222]">
                     </div>
 
                     <div>

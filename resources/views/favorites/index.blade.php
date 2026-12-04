@@ -23,7 +23,7 @@
             <label class="block font-semibold text-[#222222] mb-1">Category</label>
             <select x-model="$store.marketplace.filters.category" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
                 <option value="all">All Categories</option>
-                @foreach(['Prepared Meals', 'Bakery & Pastries', 'Fresh Produce', 'Dairy & Eggs', 'Beverages', 'Groceries & Snacks', 'Other'] as $cat)
+                @foreach(\App\Models\Food::CATEGORIES as $cat)
                     <option value="{{ $cat }}">{{ $cat }}</option>
                 @endforeach
             </select>

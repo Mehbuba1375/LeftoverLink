@@ -7,7 +7,6 @@
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-2xl font-heading font-bold text-[#222222]">Add New Food Listing</h1>
-            <p class="text-xs text-[#666666]">Publish surplus food to reduce waste and help your local community</p>
         </div>
         <a href="{{ route('provider.dashboard') }}" class="px-4 py-2 bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] text-xs font-medium rounded-full transition-colors">
             <i class="fa-solid fa-arrow-left mr-1.5"></i> Back to Dashboard
@@ -55,13 +54,10 @@
                 <div>
                     <label class="block text-xs font-semibold text-[#222222] mb-1.5">Category <span class="text-red-500">*</span></label>
                     <select name="category" required class="w-full px-4 py-3 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222] focus:outline-none focus:border-[#2E7D32] focus:bg-white transition-colors">
-                        <option value="Bakery & Pastries" {{ old('category') == 'Bakery & Pastries' ? 'selected' : '' }}>Bakery & Pastries</option>
-                        <option value="Prepared Meals" {{ old('category') == 'Prepared Meals' ? 'selected' : '' }}>Prepared Meals</option>
-                        <option value="Fresh Produce" {{ old('category') == 'Fresh Produce' ? 'selected' : '' }}>Fresh Produce</option>
-                        <option value="Dairy & Eggs" {{ old('category') == 'Dairy & Eggs' ? 'selected' : '' }}>Dairy & Eggs</option>
-                        <option value="Beverages" {{ old('category') == 'Beverages' ? 'selected' : '' }}>Beverages</option>
-                        <option value="Groceries & Snacks" {{ old('category') == 'Groceries & Snacks' ? 'selected' : '' }}>Groceries & Snacks</option>
-                        <option value="Other" {{ old('category') == 'Other' ? 'selected' : '' }}>Other</option>
+                        <option value="" disabled {{ old('category') ? '' : 'selected' }}>Select a category</option>
+                        @foreach(\App\Models\Food::CATEGORIES as $cat)
+                            <option value="{{ $cat }}" {{ old('category') == $cat ? 'selected' : '' }}>{{ $cat }}</option>
+                        @endforeach
                     </select>
                     @error('category') <p class="text-xs text-red-500 mt-1">{{ $message }}</p> @enderror
                 </div>
@@ -105,6 +101,16 @@
                     <input type="time" name="pickup_end_time" value="{{ old('pickup_end_time', '14:00') }}" required 
                            class="w-full px-4 py-3 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222] focus:outline-none focus:border-[#2E7D32] focus:bg-white transition-colors">
                     @error('pickup_end_time') <p class="text-xs text-red-500 mt-1">{{ $message }}</p> @enderror
+                </div>
+
+                <!-- Approximate Weight (kg per unit) -->
+                <div>
+                    <label class="block text-xs font-semibold text-[#222222] mb-1.5">Approximate Weight (kg) <span class="text-red-500">*</span></label>
+                    <input type="number" step="any" min="0.001" name="approximate_weight" value="{{ old('approximate_weight') }}" required
+                           placeholder="e.g. 0.5 (per single unit/portion)"
+                           class="w-full px-4 py-3 bg-[#F5F5F5] border border-gray-200 rounded-xl text-sm text-[#222222] focus:outline-none focus:border-[#2E7D32] focus:bg-white transition-colors">
+                    <p class="text-[11px] text-[#666666] mt-1">Weight of 1 listed unit/portion in kilograms (e.g. 0.25, 0.5, 1.0).</p>
+                    @error('approximate_weight') <p class="text-xs text-red-500 mt-1">{{ $message }}</p> @enderror
                 </div>
 
                 <!-- Expiration Date & Time -->

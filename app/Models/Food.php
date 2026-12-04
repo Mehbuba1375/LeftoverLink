@@ -11,12 +11,28 @@ class Food extends Model
 
     protected $table = 'foods';
 
+    /**
+     * Exact canonical food categories supported across LeftoverLink.
+     */
+    public const CATEGORIES = [
+        'Desserts & Bakery',
+        'Beverages',
+        'Combos & Platters',
+        'Main Courses',
+        'Fast Foods',
+        'Appetizers & Starters',
+        'Fresh Produce',
+        'Snacks & Confectionery',
+        'Dairy & Refrigerated',
+    ];
+
     protected $fillable = [
         'user_id',
         'food_name',
         'description',
         'category',
         'quantity',
+        'approximate_weight',
         'price',
         'expiration_time',
         'pickup_window',
@@ -31,6 +47,7 @@ class Food extends Model
     protected $casts = [
         'expiration_time' => 'datetime',
         'donation_status' => 'boolean',
+        'approximate_weight' => 'float',
         'price' => 'decimal:2',
     ];
 
@@ -99,6 +116,17 @@ class Food extends Model
             return $this->image;
         }
         return asset('storage/' . $this->image);
+    }
+
+    public function getFormattedApproximateWeightAttribute(): ?string
+    {
+        if ($this->approximate_weight === null) {
+            return null;
+        }
+
+        $formatted = rtrim(rtrim(number_format((float) $this->approximate_weight, 3, '.', ''), '0'), '.');
+
+        return $formatted === '' ? '0' : $formatted;
     }
 
     public function scopeAvailable($query)

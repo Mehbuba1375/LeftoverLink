@@ -44,8 +44,9 @@ class CommonAndMemberOneTest extends TestCase
         $response = $this->actingAs($provider)->post('/provider/listings', [
             'food_name' => 'Artisan Bread',
             'description' => 'Made with organic sourdough flour.',
-            'category' => 'Bakery & Pastries',
+            'category' => 'Desserts & Bakery',
             'quantity' => 10,
+            'approximate_weight' => 0.75,
             'price' => 100,
             'expiration_time' => now()->addDays(2)->format('Y-m-d\TH:i'),
             'pickup_start_time' => '16:00',
@@ -59,6 +60,8 @@ class CommonAndMemberOneTest extends TestCase
         $this->assertDatabaseHas('foods', [
             'food_name' => 'Artisan Bread',
             'description' => 'Made with organic sourdough flour.',
+            'category' => 'Desserts & Bakery',
+            'approximate_weight' => 0.75,
             'user_id' => $provider->id,
             'donation_status' => 0,
         ]);
@@ -343,8 +346,9 @@ class CommonAndMemberOneTest extends TestCase
         // Invalid time: end time (10:00) is before start time (14:00)
         $response = $this->actingAs($provider)->post('/provider/listings', [
             'food_name' => 'Test Sandwich',
-            'category' => 'Prepared Meals',
+            'category' => 'Main Courses',
             'quantity' => 5,
+            'approximate_weight' => 0.4,
             'price' => 50,
             'expiration_time' => now()->addDays(1)->format('Y-m-d\TH:i'),
             'pickup_start_time' => '14:00',

@@ -571,14 +571,16 @@
                         <input type="time" name="preferred_pickup_time" x-model="$store.marketplace.reserveTime" :min="$store.marketplace.reserveItem.pickup_start_time || '00:00'" :max="$store.marketplace.reserveItem.pickup_end_time || '23:59'" required class="w-full px-3 py-2 bg-[#F5F5F5] border border-gray-200 rounded-xl text-xs text-[#222222]">
                     </div>
 
-                    <div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 space-y-0.5">
-                        <div class="flex items-center justify-between font-semibold">
-                            <span>Provider Approval Required First</span>
-                            <span x-show="!$store.marketplace.reserveItem.donation_status && $store.marketplace.reserveItem.price > 0"
-                                  x-text="'Est. ৳' + ($store.marketplace.reserveItem.price * ($store.marketplace.reserveQty || 1)).toFixed(2)"></span>
+                    <template x-if="!$store.marketplace.reserveItem.donation_status">
+                        <div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 space-y-0.5">
+                            <div class="flex items-center justify-between font-semibold">
+                                <span>Provider Approval Required First</span>
+                                <span x-show="!$store.marketplace.reserveItem.donation_status && $store.marketplace.reserveItem.price > 0"
+                                      x-text="'Est. ৳' + ($store.marketplace.reserveItem.price * ($store.marketplace.reserveQty || 1)).toFixed(2)"></span>
+                            </div>
+                            <p class="text-[10px] text-emerald-700">Payment method (Pay Now or Cash on Delivery) is selected after the provider approves.</p>
                         </div>
-                        <p class="text-[10px] text-emerald-700">Payment method (Pay Now or Cash on Delivery) is selected after the provider approves.</p>
-                    </div>
+                    </template>
 
                     <div class="flex justify-end gap-2 pt-2 border-t border-gray-100">
                         <button type="button" @click="$store.marketplace.closeReserveModal()" class="px-4 py-2 bg-[#F5F5F5] text-[#222222] text-xs font-medium rounded-full">Cancel</button>

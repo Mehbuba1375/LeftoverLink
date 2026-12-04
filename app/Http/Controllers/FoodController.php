@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Food;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class FoodController extends Controller
 {
@@ -69,8 +70,9 @@ class FoodController extends Controller
         $validated = $request->validate([
             'food_name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'category' => 'required|string|max:255',
+            'category' => ['required', 'string', Rule::in(Food::CATEGORIES)],
             'quantity' => 'required|integer|min:1',
+            'approximate_weight' => 'required|numeric|gt:0|max:99999.999',
             'price' => 'required|numeric|min:0',
             'expiration_time' => 'required|date|after:now',
             'pickup_start_time' => 'nullable|date_format:H:i',
@@ -80,6 +82,9 @@ class FoodController extends Controller
             'donation_status' => 'required|boolean',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
+        ], [
+            'category.in' => 'Please select a valid food category.',
+            'approximate_weight.gt' => 'The approximate weight must be greater than zero.',
         ]);
 
         if (!empty($validated['pickup_start_time']) && !empty($validated['pickup_end_time'])) {
@@ -147,8 +152,10 @@ class FoodController extends Controller
 
         $validated = $request->validate([
             'food_name' => 'sometimes|required|string|max:255',
-            'category' => 'sometimes|required|string|max:255',
+            'description' => 'nullable|string',
+            'category' => ['sometimes', 'required', 'string', Rule::in(Food::CATEGORIES)],
             'quantity' => 'sometimes|required|integer|min:0',
+            'approximate_weight' => 'sometimes|required|numeric|gt:0|max:99999.999',
             'price' => 'sometimes|required|numeric|min:0',
             'expiration_time' => 'sometimes|required|date',
             'pickup_window' => 'sometimes|required|string|max:255',
@@ -156,6 +163,9 @@ class FoodController extends Controller
             'donation_status' => 'sometimes|required|boolean',
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
+        ], [
+            'category.in' => 'Please select a valid food category.',
+            'approximate_weight.gt' => 'The approximate weight must be greater than zero.',
         ]);
 
         if ($request->hasFile('image')) {

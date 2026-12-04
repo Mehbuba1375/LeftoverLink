@@ -362,8 +362,9 @@ class NgoWorkflowUpgradeTest extends TestCase
         $food = Food::create([
             'user_id' => $provider->id,
             'food_name' => 'Surplus Lentil Packs',
-            'category' => 'Groceries & Snacks',
+            'category' => 'Snacks & Confectionery',
             'quantity' => 20,
+            'approximate_weight' => 0.5,
             'price' => 0,
             'expiration_time' => now()->addDays(2),
             'pickup_window' => '9:00 AM - 5:00 PM',

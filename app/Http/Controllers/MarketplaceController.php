@@ -18,15 +18,7 @@ class MarketplaceController extends Controller
 
         $foods = $this->getFilteredPaginatedFoods($query, $request);
 
-        $categories = [
-            'Prepared Meals',
-            'Bakery & Pastries',
-            'Fresh Produce',
-            'Dairy & Eggs',
-            'Beverages',
-            'Groceries & Snacks',
-            'Other'
-        ];
+        $categories = Food::CATEGORIES;
 
         $providers = User::where('role', 'food_provider')->select('id', 'name')->get();
         $isDonationPage = false;
@@ -65,15 +57,7 @@ class MarketplaceController extends Controller
 
         $foods = $this->getFilteredPaginatedFoods($query, $request);
 
-        $categories = [
-            'Prepared Meals',
-            'Bakery & Pastries',
-            'Fresh Produce',
-            'Dairy & Eggs',
-            'Beverages',
-            'Groceries & Snacks',
-            'Other'
-        ];
+        $categories = Food::CATEGORIES;
 
         $providers = User::where('role', 'food_provider')->select('id', 'name')->get();
         $isDonationPage = true;
@@ -151,6 +135,7 @@ class MarketplaceController extends Controller
                 'food_name' => $food->food_name,
                 'category' => $food->category,
                 'quantity' => $food->quantity,
+                'approximate_weight' => $food->approximate_weight !== null ? (float) $food->approximate_weight : null,
                 'price' => number_format($food->price, 2),
                 'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : null,
                 'expiration_time_raw' => $food->expiration_time ? $food->expiration_time->toIso8601String() : null,
@@ -232,6 +217,7 @@ class MarketplaceController extends Controller
                     'description' => $food->description,
                     'category' => $food->category,
                     'quantity' => (int) $food->quantity,
+                    'approximate_weight' => $food->approximate_weight !== null ? (float) $food->approximate_weight : null,
                     'price' => number_format((float) $food->price, 2),
                     'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : null,
                     'pickup_window' => $food->pickup_window,

@@ -96,8 +96,9 @@ class PriorityOneVerificationTest extends TestCase
         $createRes = $this->postJson('/api/foods', [
             'user_id' => $providerB->id, // Attempt to spoof ownership
             'food_name' => 'Provider A Curry',
-            'category' => 'Prepared Meals',
+            'category' => 'Main Courses',
             'quantity' => 4,
+            'approximate_weight' => 0.5,
             'price' => 120,
             'donation_status' => false,
             'expiration_time' => now()->addDays(1)->toDateTimeString(),
