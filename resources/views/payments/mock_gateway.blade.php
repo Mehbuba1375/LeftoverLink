@@ -26,27 +26,35 @@
         </div>
 
         {{-- Simulated Payment Methods Selection --}}
-        <div class="p-6 space-y-6">
+        <div class="p-6 space-y-6" x-data="{ selectedMethod: 'SSLCOMMERZ-MOCK-BKASH' }">
             <div class="space-y-2">
-                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Select Payment Gateway Option</h4>
+                <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500">Select Payment Gateway Option (Demo / Local Mock)</h4>
                 
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <div class="border-2 border-emerald-600 bg-emerald-50/50 p-3 rounded-2xl text-center flex flex-col items-center justify-center cursor-pointer shadow-xs">
+                    <button type="button" @click="selectedMethod = 'SSLCOMMERZ-MOCK-BKASH'"
+                            :class="selectedMethod === 'SSLCOMMERZ-MOCK-BKASH' ? 'border-2 border-emerald-600 bg-emerald-50/50 text-slate-900 shadow-xs' : 'border border-slate-200 text-slate-500 hover:border-slate-300'"
+                            class="p-3 rounded-2xl text-center flex flex-col items-center justify-center cursor-pointer transition-all">
                         <span class="font-black text-pink-600 text-sm tracking-tight">bKash</span>
-                        <span class="text-[10px] font-semibold text-slate-600 mt-1">Mobile Banking</span>
-                    </div>
-                    <div class="border border-slate-200 p-3 rounded-2xl text-center flex flex-col items-center justify-center text-slate-400">
+                        <span class="text-[10px] font-semibold mt-1">Mobile Banking</span>
+                    </button>
+                    <button type="button" @click="selectedMethod = 'SSLCOMMERZ-MOCK-NAGAD'"
+                            :class="selectedMethod === 'SSLCOMMERZ-MOCK-NAGAD' ? 'border-2 border-emerald-600 bg-emerald-50/50 text-slate-900 shadow-xs' : 'border border-slate-200 text-slate-500 hover:border-slate-300'"
+                            class="p-3 rounded-2xl text-center flex flex-col items-center justify-center cursor-pointer transition-all">
                         <span class="font-black text-orange-600 text-sm tracking-tight">Nagad</span>
-                        <span class="text-[10px] text-slate-500 mt-1">Mobile Wallet</span>
-                    </div>
-                    <div class="border border-slate-200 p-3 rounded-2xl text-center flex flex-col items-center justify-center text-slate-400">
-                        <span class="font-bold text-blue-700 text-sm">VISA</span>
-                        <span class="text-[10px] text-slate-500 mt-1">Credit / Debit</span>
-                    </div>
-                    <div class="border border-slate-200 p-3 rounded-2xl text-center flex flex-col items-center justify-center text-slate-400">
-                        <span class="font-bold text-red-600 text-sm">Mastercard</span>
-                        <span class="text-[10px] text-slate-500 mt-1">Cards</span>
-                    </div>
+                        <span class="text-[10px] font-semibold mt-1">Mobile Wallet</span>
+                    </button>
+                    <button type="button" @click="selectedMethod = 'SSLCOMMERZ-MOCK-CARD'"
+                            :class="selectedMethod === 'SSLCOMMERZ-MOCK-CARD' ? 'border-2 border-emerald-600 bg-emerald-50/50 text-slate-900 shadow-xs' : 'border border-slate-200 text-slate-500 hover:border-slate-300'"
+                            class="p-3 rounded-2xl text-center flex flex-col items-center justify-center cursor-pointer transition-all">
+                        <span class="font-bold text-blue-700 text-sm">VISA / MC</span>
+                        <span class="text-[10px] font-semibold mt-1">Credit / Debit</span>
+                    </button>
+                    <button type="button" @click="selectedMethod = 'SSLCOMMERZ-MOCK-IBANKING'"
+                            :class="selectedMethod === 'SSLCOMMERZ-MOCK-IBANKING' ? 'border-2 border-emerald-600 bg-emerald-50/50 text-slate-900 shadow-xs' : 'border border-slate-200 text-slate-500 hover:border-slate-300'"
+                            class="p-3 rounded-2xl text-center flex flex-col items-center justify-center cursor-pointer transition-all">
+                        <span class="font-bold text-emerald-700 text-sm">iBanking</span>
+                        <span class="text-[10px] font-semibold mt-1">Internet Banking</span>
+                    </button>
                 </div>
             </div>
 
@@ -55,14 +63,15 @@
                 <form action="{{ route('payment.success') }}" method="POST">
                     @csrf
                     <input type="hidden" name="tran_id" value="{{ $payment->tran_id }}">
-                    <input type="hidden" name="val_id" value="VAL_MOCK_{{ strtoupper(substr(md5(time()), 0, 10)) }}">
+                    <input type="hidden" name="val_id" value="VAL_MOCK_{{ strtoupper(substr(md5(time() . $payment->tran_id), 0, 10)) }}">
                     <input type="hidden" name="amount" value="{{ $payment->amount }}">
-                    <input type="hidden" name="card_type" value="SSLCOMMERZ-BKASH">
-                    <input type="hidden" name="card_no" value="017****8899">
-                    <input type="hidden" name="bank_tran_id" value="BKASH_{{ strtoupper(substr(md5(time()), 0, 8)) }}">
+                    <input type="hidden" name="card_type" :value="selectedMethod">
+                    <input type="hidden" name="card_no" value="MOCK****0000">
+                    <input type="hidden" name="bank_tran_id" value="MOCKBANK_{{ strtoupper(substr(md5(time() . $payment->tran_id), 0, 8)) }}">
+                    <input type="hidden" name="mock_token" value="{{ app(\App\Services\SSLCommerzService::class)->generateMockToken($payment->tran_id) }}">
 
                     <button type="submit" class="w-full py-3.5 px-6 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-lg transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-lock"></i> Pay ৳{{ number_format($payment->amount, 2) }} Securely via SSLCommerz
+                        <i class="fa-solid fa-lock"></i> Simulate Mock Payment (৳{{ number_format($payment->amount, 2) }})
                     </button>
                 </form>
 

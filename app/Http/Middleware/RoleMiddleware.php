@@ -17,12 +17,20 @@ class RoleMiddleware
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
         if (!auth()->check()) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Unauthenticated.'], 401);
+            }
             return redirect()->route('login')->with('error', 'Please log in to access this page.');
         }
 
         $user = auth()->user();
 
         if (!in_array($user->role, $roles)) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => 'Unauthorized access for role: ' . ucfirst(str_replace('_', ' ', $user->role)),
+                ], 403);
+            }
             abort(403, 'Unauthorized access for role: ' . ucfirst(str_replace('_', ' ', $user->role)));
         }
 

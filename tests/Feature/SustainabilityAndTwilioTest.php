@@ -16,12 +16,12 @@ class SustainabilityAndTwilioTest extends TestCase
     use RefreshDatabase;
 
     /**
-     * Test guest is redirected to login when accessing sustainability dashboard.
+     * Test guests can publicly view the sustainability dashboard.
      */
-    public function test_guest_is_redirected_from_sustainability_dashboard()
+    public function test_guest_can_view_public_sustainability_dashboard()
     {
         $response = $this->get('/sustainability');
-        $response->assertRedirect('/login');
+        $response->assertStatus(200);
     }
 
     /**
@@ -70,8 +70,24 @@ class SustainabilityAndTwilioTest extends TestCase
             'user_id' => $ngo->id,
             'food_id' => $food2->id,
             'quantity' => 6,
+            'status' => FoodRequest::STATUS_COMPLETED,
+            'approved_at' => now()->subHour(),
+            'completed_at' => now(),
+        ]);
+
+        // Uncollected / non-completed NGO requests must NOT be counted as rescued donations
+        FoodRequest::create([
+            'user_id' => $ngo->id,
+            'food_id' => $food2->id,
+            'quantity' => 5,
             'status' => FoodRequest::STATUS_APPROVED,
             'approved_at' => now(),
+        ]);
+        FoodRequest::create([
+            'user_id' => $ngo->id,
+            'food_id' => $food2->id,
+            'quantity' => 3,
+            'status' => FoodRequest::STATUS_PENDING,
         ]);
 
         // Access dashboard

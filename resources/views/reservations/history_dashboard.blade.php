@@ -1,42 +1,11 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="space-y-8 pb-16" x-data="{ 
+<div class="space-y-5 pb-16" x-data="{ 
     activeTab: 'overview',
-    searchQuery: '',
-    statusFilter: 'all',
     selectedReceipt: null,
     showReceiptModal: false
 }">
-
-    {{-- Dashboard Banner & Header --}}
-    <div class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#1B4D3E] via-[#2E7D32] to-[#4CAF50] p-6 sm:p-8 text-white shadow-xl">
-        <div class="absolute -right-10 -bottom-10 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
-        <div class="absolute right-40 -top-10 w-40 h-40 bg-emerald-300/20 rounded-full blur-xl pointer-events-none"></div>
-        
-        <div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div class="space-y-2 max-w-2xl">
-                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 backdrop-blur-md text-emerald-100 text-xs font-semibold uppercase tracking-wider">
-                    <i class="fa-solid fa-chart-line text-xs"></i> Consumer Workspace
-                </div>
-                <h1 class="text-3xl sm:text-4xl font-heading font-extrabold tracking-tight text-white">
-                    Reservation History Dashboard
-                </h1>
-                <p class="text-emerald-100/90 text-sm sm:text-base leading-relaxed">
-                    View your complete reservation histories, completed pickups, cancelled orders, and verified payment records in one central interface.
-                </p>
-            </div>
-
-            <div class="flex items-center gap-3 shrink-0 flex-wrap">
-                <a href="{{ route('marketplace.index') }}" class="inline-flex items-center gap-2 px-5 py-3 bg-white text-[#2E7D32] hover:bg-emerald-50 text-xs font-bold rounded-xl shadow-lg transition-all transform hover:-translate-y-0.5">
-                    <i class="fa-solid fa-store"></i> Browse Marketplace
-                </a>
-                <button type="button" @click="window.print()" class="inline-flex items-center gap-2 px-4 py-3 bg-emerald-900/40 hover:bg-emerald-900/60 border border-white/20 text-white text-xs font-semibold rounded-xl backdrop-blur-md transition-all">
-                    <i class="fa-solid fa-print"></i> Print Records
-                </button>
-            </div>
-        </div>
-    </div>
 
     {{-- Key Performance Indicators (KPI Analytics Cards) --}}
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -113,38 +82,23 @@
         </div>
     </div>
 
-    {{-- Main Navigation Tabs & Search Controls --}}
+    {{-- Main Navigation Tabs --}}
     <div class="bg-white rounded-2xl p-4 shadow-sm border border-emerald-900/5 space-y-4">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-gray-100 pb-4">
-            {{-- Navigation Tabs --}}
-            <div class="flex items-center gap-1.5 p-1 bg-gray-100/80 rounded-xl overflow-x-auto shrink-0 scrollbar-none">
-                <button type="button" @click="activeTab = 'overview'" :class="activeTab === 'overview' ? 'bg-white text-[#2E7D32] shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="px-4 py-2 rounded-lg text-xs transition-all whitespace-nowrap">
-                    <i class="fa-solid fa-border-all mr-1.5"></i> Overview History
+        <div class="border-b border-gray-100 pb-4">
+            {{-- Navigation Tabs (evenly distributed across full width) --}}
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 p-1.5 bg-gray-100/80 rounded-xl w-full">
+                <button type="button" @click="activeTab = 'overview'" :class="activeTab === 'overview' ? 'bg-white text-[#2E7D32] shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="w-full px-4 py-2.5 rounded-lg text-xs transition-all whitespace-nowrap flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-border-all"></i> Overview History
                 </button>
-                <button type="button" @click="activeTab = 'completed'" :class="activeTab === 'completed' ? 'bg-white text-[#2E7D32] shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="px-4 py-2 rounded-lg text-xs transition-all whitespace-nowrap">
-                    <i class="fa-solid fa-box-check mr-1.5 text-emerald-600"></i> Completed Pickups
+                <button type="button" @click="activeTab = 'completed'" :class="activeTab === 'completed' ? 'bg-white text-[#2E7D32] shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="w-full px-4 py-2.5 rounded-lg text-xs transition-all whitespace-nowrap flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-box-check text-emerald-600"></i> Completed Pickups
                 </button>
-                <button type="button" @click="activeTab = 'cancelled'" :class="activeTab === 'cancelled' ? 'bg-white text-rose-600 shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="px-4 py-2 rounded-lg text-xs transition-all whitespace-nowrap">
-                    <i class="fa-solid fa-ban mr-1.5 text-rose-500"></i> Cancelled Pickups
+                <button type="button" @click="activeTab = 'cancelled'" :class="activeTab === 'cancelled' ? 'bg-white text-rose-600 shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="w-full px-4 py-2.5 rounded-lg text-xs transition-all whitespace-nowrap flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-ban text-rose-500"></i> Cancelled Pickups
                 </button>
-                <button type="button" @click="activeTab = 'payments'" :class="activeTab === 'payments' ? 'bg-white text-amber-700 shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="px-4 py-2 rounded-lg text-xs transition-all whitespace-nowrap">
-                    <i class="fa-solid fa-file-invoice-dollar mr-1.5 text-amber-600"></i> Payment Records
+                <button type="button" @click="activeTab = 'payments'" :class="activeTab === 'payments' ? 'bg-white text-amber-700 shadow-xs font-bold' : 'text-gray-600 hover:text-gray-900 font-medium'" class="w-full px-4 py-2.5 rounded-lg text-xs transition-all whitespace-nowrap flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-file-invoice-dollar text-amber-600"></i> Payment Records
                 </button>
-            </div>
-
-            {{-- Search & Filter Input --}}
-            <div class="flex items-center gap-3 w-full lg:w-auto">
-                <div class="relative flex-1 lg:w-64">
-                    <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
-                    <input type="text" x-model="searchQuery" placeholder="Search by food name or provider..." class="w-full pl-9 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:ring-2 focus:ring-[#2E7D32]/20 focus:border-[#2E7D32] transition-all">
-                </div>
-                
-                <select x-model="statusFilter" class="py-2 px-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-700 font-medium focus:ring-2 focus:ring-[#2E7D32]/20 focus:border-[#2E7D32]">
-                    <option value="all">Filter: All Statuses</option>
-                    <option value="reserved">Active Only</option>
-                    <option value="completed">Completed Only</option>
-                    <option value="cancelled">Cancelled Only</option>
-                </select>
             </div>
         </div>
 
@@ -166,8 +120,7 @@
             @else
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     @foreach($allReservations as $res)
-                        <div x-show="(statusFilter === 'all' || statusFilter === '{{ $res->status }}') && ('{{ strtolower(addslashes($res->food ? $res->food->food_name : '')) }}'.includes(searchQuery.toLowerCase()) || '{{ strtolower(addslashes($res->food && $res->food->user ? $res->food->user->name : '')) }}'.includes(searchQuery.toLowerCase()))"
-                             class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col hover:-translate-y-1 hover:shadow-lg transition-all duration-300 group">
+                        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden flex flex-col hover:-translate-y-1 hover:shadow-lg transition-all duration-300 group">
                             
                             {{-- Food Image Banner --}}
                             <div class="relative h-44 bg-gray-100 shrink-0 overflow-hidden">
@@ -182,16 +135,49 @@
 
                                 {{-- Status Badge --}}
                                 <div class="absolute top-3 left-3">
-                                    @if($res->isReserved())
+                                    @if($res->isPendingApproval())
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500 text-white shadow-sm flex items-center gap-1.5 backdrop-blur-md">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-pulse"></span> Pending Provider Approval
+                                        </span>
+                                    @elseif($res->isAwaitingCustomerScheduleApproval())
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-600 text-white shadow-sm flex items-center gap-1.5 backdrop-blur-md">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span> Awaiting Your Meetup Time Approval
+                                        </span>
+                                    @elseif($res->isApproved())
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-600 text-white shadow-sm flex items-center gap-1 backdrop-blur-md">
+                                            <i class="fa-solid fa-thumbs-up text-xs"></i>
+                                            @if($res->food && !$res->food->donation_status && $res->food->price > 0)
+                                                @if($res->payment_status === 'paid')
+                                                    Approved — Payment Successful
+                                                @elseif($res->isCashOnDelivery())
+                                                    Approved — Payment Pending on Pickup
+                                                @elseif($res->payment_status === 'failed')
+                                                    Approved — Payment Failed
+                                                @else
+                                                    Approved — Payment Required
+                                                @endif
+                                            @else
+                                                Approved
+                                            @endif
+                                        </span>
+                                    @elseif($res->isReadyForPickup())
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-indigo-600 text-white shadow-sm flex items-center gap-1.5 backdrop-blur-md">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span> Ready for Pickup
+                                        </span>
+                                    @elseif($res->isReserved())
                                         <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500 text-white shadow-sm flex items-center gap-1.5 backdrop-blur-md">
-                                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span> Active Pickup
+                                            <span class="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span> Reserved
                                         </span>
                                     @elseif($res->isCompleted())
                                         <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-600 text-white shadow-sm flex items-center gap-1 backdrop-blur-md">
                                             <i class="fa-solid fa-circle-check text-xs"></i> Completed
                                         </span>
+                                    @elseif($res->isRejected())
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-700 text-white shadow-sm flex items-center gap-1 backdrop-blur-md">
+                                            <i class="fa-solid fa-ban text-xs"></i> Rejected
+                                        </span>
                                     @elseif($res->isCancelled())
-                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-600 text-white shadow-sm flex items-center gap-1 backdrop-blur-md">
+                                        <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-600 text-white shadow-sm flex items-center gap-1 backdrop-blur-md">
                                             <i class="fa-solid fa-circle-xmark text-xs"></i> Cancelled
                                         </span>
                                     @endif
@@ -237,10 +223,41 @@
                                         <span class="font-semibold text-gray-800">{{ $res->reserved_at->format('M d, Y • h:i A') }}</span>
                                     </div>
 
+                                    <div class="flex items-center justify-between text-gray-500">
+                                        <span>Pickup Window:</span>
+                                        <span class="font-semibold text-gray-800">{{ $res->food->pickup_window ?? 'Flexible' }}</span>
+                                    </div>
+
+                                    <div class="flex items-center justify-between text-gray-500">
+                                        <span>Payment Method & Status:</span>
+                                        @if($res->food && $res->food->donation_status)
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">Free Donation</span>
+                                        @elseif($res->payment_status === 'paid')
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">SSLCommerz — Payment Successful</span>
+                                        @elseif($res->isCashOnDelivery())
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">{{ $res->isCompleted() ? 'Cash on Delivery (Collected)' : 'Cash on Delivery — Due on Pickup' }}</span>
+                                        @elseif($res->payment_status === 'failed')
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800">Payment Failed</span>
+                                        @elseif($res->payment_status === 'cancelled')
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-700">Payment Cancelled</span>
+                                        @elseif($res->isPendingApproval() || $res->isAwaitingCustomerScheduleApproval())
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-gray-100 text-gray-700">Selected After Approval</span>
+                                        @else
+                                            <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-100 text-sky-800">Payment Required</span>
+                                        @endif
+                                    </div>
+
                                     @if($res->isCompleted() && $res->completed_at)
                                         <div class="flex items-center justify-between text-emerald-700 bg-emerald-50/70 p-2 rounded-xl border border-emerald-100">
-                                            <span class="flex items-center gap-1.5"><i class="fa-solid fa-circle-check text-emerald-600"></i> Picked Up:</span>
+                                            <span class="flex items-center gap-1.5"><i class="fa-solid fa-circle-check text-emerald-600"></i> Picked Up & Completed:</span>
                                             <span class="font-bold">{{ $res->completed_at->format('M d, Y h:i A') }}</span>
+                                        </div>
+                                    @endif
+
+                                    @if($res->isRejected() && $res->rejected_at)
+                                        <div class="flex items-center justify-between text-rose-700 bg-rose-50/70 p-2 rounded-xl border border-rose-100">
+                                            <span class="flex items-center gap-1.5"><i class="fa-solid fa-ban text-rose-600"></i> Rejected:</span>
+                                            <span class="font-bold">{{ $res->rejected_at->format('M d, Y h:i A') }}</span>
                                         </div>
                                     @endif
 
@@ -251,47 +268,129 @@
                                         </div>
                                     @endif
 
-                                    @if($res->preferred_pickup_date)
+                                    @if($res->preferred_pickup_date || $res->proposed_pickup_date || $res->approved_pickup_date)
                                         <div class="p-2.5 bg-gray-50 rounded-xl space-y-1 text-[11px]">
                                             <div class="flex items-center justify-between font-semibold text-gray-800">
-                                                <span>Pickup Schedule:</span>
-                                                @if($res->isScheduleApproved())
-                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 font-bold">Approved</span>
-                                                @elseif($res->isScheduleAdjusted())
-                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-sky-100 text-sky-800 font-bold">Adjusted</span>
+                                                <span>Meetup Schedule:</span>
+                                                @if($res->isScheduleApproved() && ($res->isApproved() || $res->isReadyForPickup() || $res->isCompleted()))
+                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-emerald-100 text-emerald-800 font-bold">Agreed</span>
+                                                @elseif($res->isAwaitingCustomerScheduleApproval())
+                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-sky-100 text-sky-800 font-bold">Schedule Change Requested</span>
                                                 @else
-                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-800 font-bold">Pending Approval</span>
+                                                    <span class="px-2 py-0.5 rounded text-[10px] bg-amber-100 text-amber-800 font-bold">Pending Provider Approval</span>
                                                 @endif
                                             </div>
-                                            <p class="text-gray-600">Requested: <strong class="text-gray-800">{{ $res->formatted_preferred_schedule }}</strong></p>
+                                            @if($res->preferred_pickup_date)
+                                                <p class="text-gray-600">Original Requested: <strong class="text-gray-800">{{ $res->formatted_preferred_schedule }}</strong></p>
+                                            @endif
+                                            @if($res->formatted_proposed_schedule)
+                                                <p class="text-gray-600">Provider Proposed: <strong class="text-sky-700">{{ $res->formatted_proposed_schedule }}</strong></p>
+                                            @endif
+                                            @if($res->approved_pickup_date && ($res->isApproved() || $res->isReadyForPickup() || $res->isCompleted()))
+                                                <p class="text-gray-600">Final Agreed Meetup: <strong class="text-emerald-700">{{ $res->formatted_approved_schedule }}</strong></p>
+                                            @endif
+                                            @if($res->isAwaitingCustomerScheduleApproval())
+                                                <p class="text-[10px] text-sky-700 font-medium pt-0.5">Provider requested a schedule change. Please approve this proposed meetup time or cancel.</p>
+                                                <form action="{{ route('reservations.accept-schedule', $res->id) }}" method="POST" class="pt-1">
+                                                    @csrf
+                                                    @if($res->schedule_proposal_token)
+                                                        <input type="hidden" name="schedule_proposed_at" value="{{ $res->schedule_proposal_token }}">
+                                                    @endif
+                                                    <button type="submit" class="w-full py-1.5 px-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[10px] font-bold rounded-lg transition-all">
+                                                        <i class="fa-solid fa-check mr-1"></i> Approve Meetup Time
+                                                    </button>
+                                                </form>
+                                            @endif
                                         </div>
                                     @endif
                                 </div>
 
                                 {{-- Card Footer & Actions --}}
-                                <div class="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2">
-                                    <button type="button" @click="selectedReceipt = {{ json_encode($paymentRecords->firstWhere('id', $res->id)) }}; showReceiptModal = true" class="flex-1 py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold rounded-xl transition-all text-center">
-                                        <i class="fa-solid fa-file-invoice mr-1"></i> Receipt
-                                    </button>
-
-                                    @if($res->isReserved() && $res->food && !$res->food->donation_status && $res->payment_status !== 'paid')
-                                        <form action="{{ route('payment.pay_reservation', $res->id) }}" method="POST" class="flex-1">
-                                            @csrf
-                                            <button type="submit" class="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all text-center flex items-center justify-center gap-1">
-                                                <i class="fa-solid fa-credit-card text-[11px]"></i> Pay Online
-                                            </button>
-                                        </form>
+                                <div class="pt-2 border-t border-gray-100 space-y-2">
+                                    @if($res->canCustomerChoosePayment($res->food))
+                                        <div class="grid grid-cols-2 gap-2">
+                                            <form action="{{ route('payment.pay_reservation', $res->id) }}" method="POST">
+                                                @csrf
+                                                <button type="submit" class="w-full py-2 px-2 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold rounded-xl shadow-xs transition-all text-center flex items-center justify-center gap-1">
+                                                    <i class="fa-solid fa-credit-card text-[10px]"></i> {{ $res->payment_status === 'failed' ? 'Retry Pay Now' : 'Pay Now' }}
+                                                </button>
+                                            </form>
+                                            @if(!$res->isCashOnDelivery())
+                                                <form action="{{ route('reservations.select-cod', $res->id) }}" method="POST">
+                                                    @csrf
+                                                    <button type="submit" class="w-full py-2 px-2 bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 text-[11px] font-bold rounded-xl transition-all text-center">
+                                                        Cash on Delivery
+                                                    </button>
+                                                </form>
+                                            @else
+                                                <div class="py-2 px-2 bg-amber-100 text-amber-800 text-[10px] font-bold rounded-xl text-center flex items-center justify-center">
+                                                    Cash on Delivery
+                                                </div>
+                                            @endif
+                                        </div>
                                     @endif
 
-                                    @if($res->isReserved())
-                                        <form action="{{ route('reservations.cancel', $res->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to cancel this reservation?')" class="flex-1">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit" class="w-full py-2 px-3 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-xs font-semibold rounded-xl transition-all text-center">
-                                                <i class="fa-solid fa-xmark mr-1"></i> Cancel
-                                            </button>
-                                        </form>
+                                    <div class="flex flex-wrap items-center justify-between gap-2">
+                                        <button type="button" @click="selectedReceipt = {{ json_encode($paymentRecords->firstWhere('id', $res->id)) }}; showReceiptModal = true" class="flex-1 py-2 px-3 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-semibold rounded-xl transition-all text-center">
+                                            <i class="fa-solid fa-file-invoice mr-1"></i> Receipt
+                                        </button>
+
+                                        @if($res->canBeCancelled())
+                                            <form action="{{ route('reservations.cancel', $res->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to cancel this reservation?')" class="flex-1">
+                                                @csrf
+                                                @method('PATCH')
+                                                <button type="submit" class="w-full py-2 px-3 bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-xs font-semibold rounded-xl transition-all text-center">
+                                                    <i class="fa-solid fa-xmark mr-1"></i> {{ $res->isAwaitingCustomerScheduleApproval() ? 'Decline & Cancel' : 'Cancel' }}
+                                                </button>
+                                            </form>
+                                        @endif
+
+                                    @if($res->isCompleted() && auth()->user()->isConsumer())
+                                        @if($res->review)
+                                            <span class="px-3 py-2 bg-amber-50 text-amber-700 text-[11px] font-semibold rounded-xl flex items-center gap-1 border border-amber-200/60">
+                                                <i class="fa-solid fa-star text-amber-500"></i> {{ $res->review->rating }}/5
+                                            </span>
+                                        @else
+                                            <div x-data="{ reviewModal: false, rating: 5 }" class="flex-1">
+                                                <button type="button" @click="reviewModal = true" class="w-full py-2 px-3 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-xl transition-all text-center">
+                                                    <i class="fa-solid fa-star mr-1"></i> Review
+                                                </button>
+                                                <template x-teleport="body">
+                                                    <div x-show="reviewModal" x-cloak @click.self="reviewModal = false" class="fixed inset-0 z-50 overflow-y-auto bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+                                                        <div @click.stop class="bg-white max-w-sm w-full p-6 rounded-2xl shadow-2xl space-y-4 text-left">
+                                                            <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+                                                                <h3 class="text-base font-heading font-bold text-[#222222]">Rate & Review <span class="text-[#2E7D32]">{{ $res->food->food_name ?? 'Provider' }}</span></h3>
+                                                                <button type="button" @click="reviewModal = false" class="text-[#666666] hover:text-[#222222]"><i class="fa-solid fa-xmark"></i></button>
+                                                            </div>
+                                                            <form action="{{ route('reviews.store', $res->food_id) }}" method="POST" class="space-y-4">
+                                                                @csrf
+                                                                <input type="hidden" name="reservation_id" value="{{ $res->id }}">
+                                                                <div>
+                                                                    <label class="block text-xs font-semibold text-[#222222] mb-2">Select Rating (1 to 5 Stars)</label>
+                                                                    <div class="flex items-center gap-2">
+                                                                        <template x-for="star in [1, 2, 3, 4, 5]" :key="star">
+                                                                            <button type="button" @click="rating = star" class="text-2xl transition-transform hover:scale-125 focus:outline-none" :class="star <= rating ? 'text-amber-500' : 'text-gray-300'">★</button>
+                                                                        </template>
+                                                                        <input type="hidden" name="rating" :value="rating">
+                                                                        <span class="text-xs font-bold text-[#222222] ml-2" x-text="rating + ' / 5 Stars'"></span>
+                                                                    </div>
+                                                                </div>
+                                                                <div>
+                                                                    <label class="block text-xs font-semibold text-[#222222] mb-1">Written Review / Feedback (Optional)</label>
+                                                                    <textarea name="comment" rows="3" placeholder="Share your feedback about the food quality and provider pickup experience..." class="w-full px-3 py-2 bg-[#F5F5F5] border border-gray-200 rounded-xl text-xs text-[#222222]"></textarea>
+                                                                </div>
+                                                                <div class="flex justify-end gap-2 pt-2 border-t border-gray-100">
+                                                                    <button type="button" @click="reviewModal = false" class="px-4 py-2 bg-[#F5F5F5] text-[#222222] text-xs font-medium rounded-full">Cancel</button>
+                                                                    <button type="submit" class="px-5 py-2 bg-[#2E7D32] hover:bg-[#256928] text-white text-xs font-medium rounded-full shadow-md">Submit Review</button>
+                                                                </div>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        @endif
                                     @endif
+                                    </div>
                                 </div>
                             </div>
 
@@ -374,13 +473,13 @@
             </div>
 
             @php
-                $cancelledList = $allReservations->where('status', \App\Models\Reservation::STATUS_CANCELLED);
+                $cancelledList = $allReservations->whereIn('status', [\App\Models\Reservation::STATUS_CANCELLED, \App\Models\Reservation::STATUS_REJECTED]);
             @endphp
 
             @if($cancelledList->isEmpty())
                 <div class="bg-gray-50 rounded-2xl p-8 text-center text-xs text-gray-500 space-y-2">
                     <i class="fa-solid fa-smile text-3xl text-gray-300"></i>
-                    <p class="font-semibold text-gray-700">No cancelled reservations found. Clean track record!</p>
+                    <p class="font-semibold text-gray-700">No cancelled or rejected reservations found. Clean track record!</p>
                 </div>
             @else
                 <div class="space-y-3">
@@ -388,19 +487,27 @@
                         <div class="bg-white rounded-2xl p-4 border border-gray-100 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-rose-200 transition-all">
                             <div class="flex items-center gap-4">
                                 <div class="w-12 h-12 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold text-lg shrink-0">
-                                    <i class="fa-solid fa-circle-xmark"></i>
+                                    <i class="fa-solid {{ $res->isRejected() ? 'fa-ban' : 'fa-circle-xmark' }}"></i>
                                 </div>
                                 <div class="space-y-1">
                                     <h4 class="font-bold text-gray-900 text-sm">{{ $res->food->food_name ?? 'Surplus Food' }}</h4>
-                                    <p class="text-xs text-gray-500 flex items-center gap-3">
+                                    <p class="text-xs text-gray-500 flex flex-wrap items-center gap-2">
                                         <span>Provider: {{ $res->food->user->name ?? 'Provider' }}</span>
                                         <span>•</span>
-                                        <span class="text-rose-600 font-medium">Cancelled on {{ $res->cancelled_at ? $res->cancelled_at->format('M d, Y h:i A') : 'Cancelled' }}</span>
+                                        <span class="font-semibold text-gray-700">Qty: {{ $res->quantity }} {{ $res->quantity > 1 ? 'items' : 'item' }}</span>
+                                        <span>•</span>
+                                        @if($res->isRejected())
+                                            <span class="text-rose-700 font-medium">Rejected on {{ $res->rejected_at ? $res->rejected_at->format('M d, Y h:i A') : 'Rejected' }}</span>
+                                        @else
+                                            <span class="text-rose-600 font-medium">Cancelled on {{ $res->cancelled_at ? $res->cancelled_at->format('M d, Y h:i A') : 'Cancelled' }}</span>
+                                        @endif
                                     </p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-3 self-end sm:self-center">
-                                <span class="px-3 py-1 bg-rose-50 text-rose-600 font-bold rounded-lg text-xs">No Charge / Refunded</span>
+                                <span class="px-3 py-1 bg-rose-50 text-rose-600 font-bold rounded-lg text-xs">
+                                    {{ $res->isRejected() ? 'Rejected / Stock Released' : 'No Charge / Stock Released' }}
+                                </span>
                                 <button type="button" @click="selectedReceipt = {{ json_encode($paymentRecords->firstWhere('id', $res->id)) }}; showReceiptModal = true" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold rounded-xl transition-all">
                                     View Audit Record
                                 </button>
@@ -439,6 +546,8 @@
                                 <th class="p-4 text-center">Qty</th>
                                 <th class="p-4 text-right">Unit Price</th>
                                 <th class="p-4 text-right">Total Amount</th>
+                                <th class="p-4">Method</th>
+                                <th class="p-4">Payment Date</th>
                                 <th class="p-4 text-center">Payment Status</th>
                                 <th class="p-4 text-center">Action</th>
                             </tr>
@@ -470,26 +579,36 @@
                                             ৳{{ number_format($rec['total_amount'], 2) }}
                                         @endif
                                     </td>
+                                    <td class="p-4 text-xs font-medium text-gray-700">
+                                        {{ $rec['gateway_card_type'] ?? 'N/A' }}
+                                    </td>
+                                    <td class="p-4 text-xs text-gray-500">
+                                        {{ $rec['payment_date'] ?? '—' }}
+                                    </td>
                                     <td class="p-4 text-center">
                                         @if($rec['payment_status'] === 'Paid via SSLCommerz')
-                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 flex items-center justify-center gap-1">
-                                                <i class="fa-solid fa-[#003366] fa-shield-check"></i> Paid (SSLCommerz)
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 inline-flex items-center justify-center gap-1">
+                                                <i class="fa-solid fa-shield-halved"></i> Paid (SSLCommerz)
                                             </span>
-                                        @elseif($rec['payment_status'] === 'Paid on Pickup')
-                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                                                Paid on Pickup
+                                        @elseif($rec['payment_status'] === 'Paid (Mock Gateway)')
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                                Paid (Test Mock)
+                                            </span>
+                                        @elseif($rec['payment_status'] === 'Payment Failed')
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                                                Payment Failed
                                             </span>
                                         @elseif($rec['payment_status'] === 'Free Donation')
                                             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
                                                 Free Donation
                                             </span>
                                         @elseif($rec['payment_status'] === 'Cancelled / No Charge')
-                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">
+                                            <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-gray-100 text-gray-700">
                                                 No Charge
                                             </span>
                                         @else
                                             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-sky-100 text-sky-800">
-                                                Pending
+                                                {{ $rec['payment_status'] }}
                                             </span>
                                         @endif
                                     </td>
@@ -497,11 +616,11 @@
                                         <button type="button" @click="selectedReceipt = {{ json_encode($rec) }}; showReceiptModal = true" class="px-3 py-1.5 bg-gray-100 hover:bg-[#2E7D32] hover:text-white text-gray-700 text-[11px] font-bold rounded-lg transition-all">
                                             Receipt
                                         </button>
-                                        @if($rec['payment_status'] !== 'Paid via SSLCommerz' && !$rec['is_free'] && $rec['reservation_status'] === 'reserved')
+                                        @if(!$rec['is_online_paid'] && !$rec['is_free'] && in_array($rec['reservation_status'], [\App\Models\Reservation::STATUS_APPROVED, \App\Models\Reservation::STATUS_READY_FOR_PICKUP]))
                                             <form action="{{ route('payment.pay_reservation', $rec['id']) }}" method="POST" class="inline-block">
                                                 @csrf
                                                 <button type="submit" class="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold rounded-md transition-all">
-                                                    Pay Now
+                                                    {{ $rec['payment_status'] === 'Payment Failed' ? 'Retry Pay Now' : 'Pay Now' }}
                                                 </button>
                                             </form>
                                         @endif
@@ -569,6 +688,10 @@
                         <div class="flex justify-between border-b border-gray-100 pb-2">
                             <span class="text-gray-500">Payment Gateway:</span>
                             <span class="font-bold text-emerald-800" x-text="selectedReceipt.gateway_card_type"></span>
+                        </div>
+                        <div class="flex justify-between border-b border-gray-100 pb-2">
+                            <span class="text-gray-500">Payment Date:</span>
+                            <span class="font-semibold text-gray-800" x-text="selectedReceipt.payment_date || 'N/A'"></span>
                         </div>
                         <div class="flex justify-between border-b border-gray-100 pb-2">
                             <span class="text-gray-500">Quantity Claimed:</span>

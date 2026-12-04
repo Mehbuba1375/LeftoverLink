@@ -1,38 +1,54 @@
+@php
+    $hideGlobalControls = request()->routeIs(
+        'provider.dashboard',
+        'provider.reservations',
+        'provider.reviews',
+        'reservations.history_dashboard',
+        'sustainability.index',
+        'food-requests.index',
+        'profile.edit',
+        'login',
+        'register'
+    );
+@endphp
+
 <header class="sticky top-0 z-30 bg-[#FFF9E8]/90 backdrop-blur-md border-b border-[#EFE5CD] px-4 sm:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
     
-    <!-- Left/Center: Search Bar + Filter + Sort -->
-    <div class="flex-1 flex items-center gap-2 sm:gap-3 min-w-[280px]">
-        
-        <!-- Search Food Input -->
-        <div class="relative flex-1">
-            <span class="absolute left-4 top-3 text-[#666666]"><i class="fa-solid fa-magnifying-glass text-sm"></i></span>
-            <input type="text" 
-                   x-model="$store.marketplace.filters.search" 
-                   @input.debounce.300ms="$store.marketplace.fetchFilteredFoods()"
-                   @keydown.enter.prevent="$store.marketplace.fetchFilteredFoods()"
-                   placeholder="Search food by name or provider..." 
-                   class="w-full pl-11 pr-10 py-2.5 bg-white border border-[#EFE5CD] rounded-full text-sm text-[#222222] placeholder-[#666666] focus:outline-none focus:border-[#2E7D32] focus:ring-1 focus:ring-[#2E7D32] transition-colors shadow-xs">
-            <button type="button" x-show="$store.marketplace.filters.search" @click="$store.marketplace.filters.search = ''; $store.marketplace.fetchFilteredFoods()" class="absolute right-3.5 top-2.5 text-[#666666] hover:text-[#222222]">
-                <i class="fa-solid fa-xmark"></i>
+    <!-- Left/Center: Search Bar + Filter + Sort (Reserved space preserved when hidden) -->
+    <div class="flex-1 flex items-center gap-2 sm:gap-3 min-w-[280px] min-h-[42px]" @if($hideGlobalControls) aria-hidden="true" @endif>
+        @unless($hideGlobalControls)
+            <!-- Search Food Input -->
+            <div class="relative flex-1">
+                <span class="absolute left-4 top-3 text-[#666666]"><i class="fa-solid fa-magnifying-glass text-sm"></i></span>
+                <input type="text" 
+                       x-model="$store.marketplace.filters.search" 
+                       @input.debounce.300ms="$store.marketplace.fetchFilteredFoods()"
+                       @keydown.enter.prevent="$store.marketplace.fetchFilteredFoods()"
+                       placeholder="Search food by name or provider..." 
+                       class="w-full pl-11 pr-10 py-2.5 bg-white border border-[#EFE5CD] rounded-full text-sm text-[#222222] placeholder-[#666666] focus:outline-none focus:border-[#2E7D32] focus:ring-1 focus:ring-[#2E7D32] transition-colors shadow-xs">
+                <button type="button" x-show="$store.marketplace.filters.search" @click="$store.marketplace.filters.search = ''; $store.marketplace.fetchFilteredFoods()" class="absolute right-3.5 top-2.5 text-[#666666] hover:text-[#222222]">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Filter Button -->
+            <button @click="$store.marketplace.showFilterDrawer = !$store.marketplace.showFilterDrawer" 
+                    :class="$store.marketplace.showFilterDrawer ? 'bg-[#2E7D32] text-white' : 'bg-white text-[#222222] border border-[#EFE5CD] hover:bg-[#F5EED8]'"
+                    class="px-4 py-2.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shadow-xs shrink-0">
+                <i class="fa-solid fa-sliders"></i>
+                <span class="hidden sm:inline">Filter</span>
             </button>
-        </div>
 
-        <!-- Filter Button -->
-        <button @click="$store.marketplace.showFilterDrawer = !$store.marketplace.showFilterDrawer" 
-                :class="$store.marketplace.showFilterDrawer ? 'bg-[#2E7D32] text-white' : 'bg-white text-[#222222] border border-[#EFE5CD] hover:bg-[#F5EED8]'"
-                class="px-4 py-2.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors shadow-xs shrink-0">
-            <i class="fa-solid fa-sliders"></i>
-            <span class="hidden sm:inline">Filter</span>
-        </button>
-
-        <!-- Sort Dropdown -->
-        <select x-model="$store.marketplace.filters.sort" @change="$store.marketplace.fetchFilteredFoods()" class="px-3.5 py-2.5 bg-white border border-[#EFE5CD] rounded-full text-xs font-medium text-[#222222] focus:outline-none focus:border-[#2E7D32] shadow-xs shrink-0">
-            <option value="latest">Sort: Newest First</option>
-            <option value="oldest">Sort: Oldest First</option>
-            <option value="price_low">Sort: Lowest Price</option>
-            <option value="price_high">Sort: Highest Price</option>
-            <option value="expiring_soon">Sort: Expiring Soon</option>
-        </select>
+            <!-- Sort Dropdown -->
+            <select x-model="$store.marketplace.filters.sort" @change="$store.marketplace.onSortChange()" aria-label="Sort food listings" class="px-3.5 py-2.5 bg-white border border-[#EFE5CD] rounded-full text-xs font-medium text-[#222222] focus:outline-none focus:border-[#2E7D32] shadow-xs shrink-0">
+                <option value="latest">Sort: Newest First</option>
+                <option value="oldest">Sort: Oldest First</option>
+                <option value="price_low">Sort: Lowest Price</option>
+                <option value="price_high">Sort: Highest Price</option>
+                <option value="expiring_soon">Sort: Expiring Soon</option>
+                <option value="nearest">Sort: Nearest Listings</option>
+            </select>
+        @endunless
     </div>
 
     <!-- Right: Notification Icon + User Profile Dropdown -->

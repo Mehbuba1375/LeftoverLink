@@ -98,7 +98,8 @@ class ReservationHistoryDashboardTest extends TestCase
         $response = $this->actingAs($consumer)->get(route('reservations.history_dashboard'));
 
         $response->assertStatus(200);
-        $response->assertSee('Reservation History Dashboard');
+        $response->assertDontSee('View your complete reservation histories');
+        $response->assertSee('Total Orders');
         $response->assertSee('Completed Pickups');
         $response->assertSee('Cancelled Pickups');
         $response->assertSee('Payment Records');

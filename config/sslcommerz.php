@@ -26,4 +26,6 @@ return [
     'validation_endpoint' => '/validator/api/validationserverAPI.php',
 
     'currency' => env('SSLCOMMERZ_CURRENCY', 'BDT'),
+
+    'mock_enabled' => filter_var(env('SSLCOMMERZ_MOCK_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
 ];

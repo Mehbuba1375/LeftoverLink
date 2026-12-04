@@ -38,9 +38,21 @@
                 @auth
                     @if(auth()->user()->isProvider() || auth()->user()->isAdmin())
                         <a href="{{ route('provider.dashboard') }}" 
-                           class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('provider.*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
+                           class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('provider.dashboard', 'provider.listings.*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
                             <i class="fa-solid fa-circle-plus w-5 text-base text-center"></i>
                             <span>Add Food</span>
+                        </a>
+
+                        <a href="{{ route('provider.reservations') }}" 
+                           class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('provider.reservations*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
+                            <i class="fa-solid fa-clipboard-list w-5 text-base text-center"></i>
+                            <span>Reservations</span>
+                        </a>
+
+                        <a href="{{ route('provider.reviews') }}" 
+                           class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('provider.reviews*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
+                            <i class="fa-solid fa-star w-5 text-base text-center"></i>
+                            <span>Reviews</span>
                         </a>
                     @endif
 
@@ -72,8 +84,8 @@
                 @endauth
 
                 <!-- Reservation History -->
-                <a href="{{ route('reservations.index') }}" 
-                   class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('reservations.*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
+                <a href="{{ route('reservations.history_dashboard') }}" 
+                   class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium transition-all duration-200 {{ request()->routeIs('reservations.*', 'consumer.reservations.*') ? 'bg-[#2E7D32] text-white shadow-md shadow-[#2E7D32]/20 font-semibold' : 'text-[#222222] hover:bg-[#F5EED8] hover:text-[#2E7D32]' }}">
                     <i class="fa-solid fa-clock-rotate-left w-5 text-base text-center"></i>
                     <span>Reservation History</span>
                 </a>
@@ -146,8 +158,14 @@
                     </a>
                     @auth
                         @if(auth()->user()->isProvider() || auth()->user()->isAdmin())
-                            <a href="{{ route('provider.dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium text-[#222222] hover:bg-[#F5EED8]">
+                            <a href="{{ route('provider.dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium {{ request()->routeIs('provider.dashboard', 'provider.listings.*') ? 'bg-[#2E7D32] text-white font-semibold' : 'text-[#222222] hover:bg-[#F5EED8]' }}">
                                 <i class="fa-solid fa-circle-plus w-5 text-center"></i> Add Food
+                            </a>
+                            <a href="{{ route('provider.reservations') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium {{ request()->routeIs('provider.reservations*') ? 'bg-[#2E7D32] text-white font-semibold' : 'text-[#222222] hover:bg-[#F5EED8]' }}">
+                                <i class="fa-solid fa-clipboard-list w-5 text-center"></i> Reservations
+                            </a>
+                            <a href="{{ route('provider.reviews') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium {{ request()->routeIs('provider.reviews*') ? 'bg-[#2E7D32] text-white font-semibold' : 'text-[#222222] hover:bg-[#F5EED8]' }}">
+                                <i class="fa-solid fa-star w-5 text-center"></i> Reviews
                             </a>
                         @endif
                     @endauth
@@ -161,7 +179,7 @@
                             </a>
                         @endif
                     @endauth
-                    <a href="{{ route('reservations.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium text-[#222222] hover:bg-[#F5EED8]">
+                    <a href="{{ route('reservations.history_dashboard') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium {{ request()->routeIs('reservations.*', 'consumer.reservations.*') ? 'bg-[#2E7D32] text-white font-semibold' : 'text-[#222222] hover:bg-[#F5EED8]' }}">
                         <i class="fa-solid fa-clock-rotate-left w-5 text-center"></i> Reservation History
                     </a>
                     <a href="{{ route('sustainability.index') }}" class="flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-medium text-[#222222] hover:bg-[#F5EED8]">
