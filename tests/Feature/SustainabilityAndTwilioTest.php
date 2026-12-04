@@ -37,8 +37,9 @@ class SustainabilityAndTwilioTest extends TestCase
         $food1 = Food::create([
             'user_id' => $provider->id,
             'food_name' => 'Pizza Slice',
-            'category' => 'Prepared Meals',
+            'category' => 'Fast Foods',
             'quantity' => 10,
+            'approximate_weight' => 0.5,
             'price' => 120.0,
             'expiration_time' => now()->addDays(2),
             'pickup_window' => '4:00 PM - 7:00 PM',
@@ -58,8 +59,9 @@ class SustainabilityAndTwilioTest extends TestCase
         $food2 = Food::create([
             'user_id' => $provider->id,
             'food_name' => 'Vegetable Curry Box',
-            'category' => 'Prepared Meals',
+            'category' => 'Main Courses',
             'quantity' => 15,
+            'approximate_weight' => 0.5,
             'price' => 0.0,
             'expiration_time' => now()->addDays(1),
             'pickup_window' => '6:00 PM - 8:00 PM',
@@ -99,17 +101,19 @@ class SustainabilityAndTwilioTest extends TestCase
         $stats = $response->viewData('stats');
 
         // Verify calculations:
-        // total_meals_rescued = 4 (completed reservation) + 6 (approved request) = 10
+        // total_meals_rescued = 4 (completed reservation) + 6 (completed request) = 10
         $this->assertEquals(10, $stats['total_meals_rescued']);
 
-        // food_waste_reduced_kg = 10 * 0.5 = 5.0 kg
+        // food_waste_reduced_kg = (4 * 0.5) + (6 * 0.5) = 5.0 kg from stored listing weights
         $this->assertEquals(5.0, $stats['food_waste_reduced_kg']);
 
-        // co2_prevented = 5.0 * 2.5 = 12.5 kg
-        $this->assertEquals(12.5, $stats['co2_prevented']);
-
-        // water_saved = 5.0 * 1000 = 5000 liters
-        $this->assertEquals(5000, $stats['water_saved']);
+        // Fast Foods (2.0 kg * 4.5 = 9.0) + Main Courses (3.0 kg * 3.5 = 10.5) = 19.5 kg CO2e
+        $this->assertEquals(19.5, $stats['co2_prevented']);
+        // Fast Foods (2.0 kg * 1700 = 3400) + Main Courses (3.0 kg * 1800 = 5400) = 8800 litres
+        $this->assertEquals(8800, $stats['water_saved']);
+        $this->assertFalse($stats['co2_is_partial']);
+        $this->assertFalse($stats['water_is_partial']);
+        $response->assertSee('kg CO₂e')->assertSee('litres');
 
         // community_members = 2 (consumer $user, and ngo $ngo)
         $this->assertEquals(2, $stats['community_members']);

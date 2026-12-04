@@ -1,6 +1,7 @@
 @php
     $hideGlobalControls = request()->routeIs(
         'provider.dashboard',
+        'provider.listings.create',
         'provider.reservations',
         'provider.reviews',
         'reservations.history_dashboard',

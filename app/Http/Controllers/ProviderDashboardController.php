@@ -6,6 +6,7 @@ use App\Models\Food;
 use App\Services\CloudinaryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class ProviderDashboardController extends Controller
 {
@@ -91,8 +92,9 @@ class ProviderDashboardController extends Controller
         $validated = $request->validate([
             'food_name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'category' => 'required|string|max:255',
+            'category' => ['required', 'string', Rule::in(Food::CATEGORIES)],
             'quantity' => 'required|integer|min:1',
+            'approximate_weight' => 'required|numeric|gt:0|max:99999.999',
             'price' => 'required|numeric|min:0',
             'expiration_time' => 'required|date',
             'pickup_start_time' => 'required|date_format:H:i',
@@ -102,6 +104,8 @@ class ProviderDashboardController extends Controller
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
         ], [
+            'category.in' => 'Please select a valid food category.',
+            'approximate_weight.gt' => 'The approximate weight must be greater than zero.',
             'pickup_end_time.after' => 'The last pickup time must be later than the starting pickup time.',
         ]);
 
@@ -149,8 +153,9 @@ class ProviderDashboardController extends Controller
         $validated = $request->validate([
             'food_name' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'category' => 'required|string|max:255',
+            'category' => ['required', 'string', Rule::in(Food::CATEGORIES)],
             'quantity' => 'required|integer|min:0',
+            'approximate_weight' => 'required|numeric|gt:0|max:99999.999',
             'price' => 'required|numeric|min:0',
             'expiration_time' => 'required|date',
             'pickup_start_time' => 'required|date_format:H:i',
@@ -160,6 +165,8 @@ class ProviderDashboardController extends Controller
             'latitude' => 'nullable|numeric',
             'longitude' => 'nullable|numeric',
         ], [
+            'category.in' => 'Please select a valid food category.',
+            'approximate_weight.gt' => 'The approximate weight must be greater than zero.',
             'pickup_end_time.after' => 'The last pickup time must be later than the starting pickup time.',
         ]);
 

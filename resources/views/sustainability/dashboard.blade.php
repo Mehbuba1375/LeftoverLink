@@ -42,43 +42,95 @@
                     <img src="{{ asset('images/waste-reduced.svg') }}" alt="Food waste reduced" class="w-7 h-7 object-contain">
                 </div>
             </div>
+            @php
+                $formattedWasteKg = rtrim(rtrim(number_format((float) $stats['food_waste_reduced_kg'], 2), '0'), '.') ?: '0';
+            @endphp
             <div class="mt-4">
-                <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ number_format($stats['food_waste_reduced_kg'], 1) }} <span class="text-lg font-medium text-[#666666]">kg</span></h3>
+                <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ $formattedWasteKg }} <span class="text-lg font-medium text-[#666666]">kg</span></h3>
                 <p class="text-xs text-amber-600 font-medium mt-1">
-                    <i class="fa-solid fa-scale-balanced mr-1"></i> Diverted from landfills
+                    <i class="fa-solid fa-scale-balanced mr-1"></i> Recorded food weight diverted
                 </p>
+                @if(($stats['missing_weight_excluded_count'] ?? 0) > 0)
+                    <p class="text-[10px] text-[#666666] mt-0.5">
+                        Excludes {{ $stats['missing_weight_excluded_count'] }} completed {{ \Illuminate\Support\Str::plural('transaction', $stats['missing_weight_excluded_count']) }} without recorded weight
+                    </p>
+                @endif
             </div>
         </div>
 
         <!-- CO2 Prevented -->
         <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex flex-col justify-between hover:shadow-md transition-shadow">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">CO₂ Prevented</span>
+                <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Estimated CO₂ Prevented</span>
                 <div class="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-600">
                     <i class="fa-solid fa-cloud-arrow-down text-lg"></i>
                 </div>
             </div>
+            @php
+                $formattedCo2 = null;
+                if ($stats['co2_prevented'] !== null) {
+                    $roundedCo2 = round((float) $stats['co2_prevented'], 2);
+                    $decimals = abs($roundedCo2 - round($roundedCo2, 1)) < 0.001 ? 1 : 2;
+                    $formattedCo2 = number_format($roundedCo2, $decimals);
+                }
+            @endphp
             <div class="mt-4">
-                <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ number_format($stats['co2_prevented'], 1) }} <span class="text-lg font-medium text-[#666666]">kg</span></h3>
-                <p class="text-xs text-blue-600 font-medium mt-1">
-                    <i class="fa-solid fa-wind mr-1"></i> Greenhouse gas reduction
-                </p>
+                @if($stats['co2_prevented'] !== null)
+                    <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ $formattedCo2 }} <span class="text-lg font-medium text-[#666666]">kg CO₂e</span></h3>
+                    @if(!empty($stats['co2_is_partial']))
+                        <p class="text-xs text-amber-700 font-medium mt-1">
+                            <i class="fa-solid fa-circle-info mr-1"></i> Partial estimate &bull; excludes {{ rtrim(rtrim(number_format((float) $stats['co2_uncovered_weight_kg'], 2), '0'), '.') }} kg ({{ implode(', ', $stats['co2_excluded_categories'] ?? []) }})
+                        </p>
+                    @else
+                        <p class="text-xs text-blue-600 font-medium mt-1">
+                            <i class="fa-solid fa-wind mr-1"></i> Estimated greenhouse gas reduction
+                        </p>
+                    @endif
+                @else
+                    <h3 class="text-2xl font-heading font-extrabold text-[#666666]">Unavailable</h3>
+                    <p class="text-xs text-[#666666] font-medium mt-1">
+                        <i class="fa-solid fa-circle-info mr-1 text-blue-500"></i>
+                        @if(!empty($stats['co2_excluded_categories']))
+                            Factors unavailable for: {{ implode(', ', $stats['co2_excluded_categories']) }}
+                        @else
+                            Category conversion factors not configured
+                        @endif
+                    </p>
+                @endif
             </div>
         </div>
 
         <!-- Water Saved -->
         <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex flex-col justify-between hover:shadow-md transition-shadow">
             <div class="flex items-center justify-between">
-                <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Water Saved</span>
+                <span class="text-xs font-semibold text-[#666666] uppercase tracking-wider">Estimated Water Saved</span>
                 <div class="w-10 h-10 rounded-xl bg-cyan-500/10 flex items-center justify-center text-cyan-600">
                     <i class="fa-solid fa-droplet text-lg"></i>
                 </div>
             </div>
             <div class="mt-4">
-                <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ number_format($stats['water_saved']) }} <span class="text-lg font-medium text-[#666666]">L</span></h3>
-                <p class="text-xs text-cyan-600 font-medium mt-1">
-                    <i class="fa-solid fa-water mr-1"></i> Freshwater footprint saved
-                </p>
+                @if($stats['water_saved'] !== null)
+                    <h3 class="text-3xl font-heading font-extrabold text-[#222222]">{{ number_format($stats['water_saved']) }} <span class="text-lg font-medium text-[#666666]">litres</span></h3>
+                    @if(!empty($stats['water_is_partial']))
+                        <p class="text-xs text-amber-700 font-medium mt-1">
+                            <i class="fa-solid fa-circle-info mr-1"></i> Partial estimate &bull; excludes {{ rtrim(rtrim(number_format((float) $stats['water_uncovered_weight_kg'], 2), '0'), '.') }} kg ({{ implode(', ', $stats['water_excluded_categories'] ?? []) }})
+                        </p>
+                    @else
+                        <p class="text-xs text-cyan-600 font-medium mt-1">
+                            <i class="fa-solid fa-water mr-1"></i> Estimated freshwater footprint saved
+                        </p>
+                    @endif
+                @else
+                    <h3 class="text-2xl font-heading font-extrabold text-[#666666]">Unavailable</h3>
+                    <p class="text-xs text-[#666666] font-medium mt-1">
+                        <i class="fa-solid fa-circle-info mr-1 text-cyan-500"></i>
+                        @if(!empty($stats['water_excluded_categories']))
+                            Factors unavailable for: {{ implode(', ', $stats['water_excluded_categories']) }}
+                        @else
+                            Category conversion factors not configured
+                        @endif
+                    </p>
+                @endif
             </div>
         </div>
     </div>
