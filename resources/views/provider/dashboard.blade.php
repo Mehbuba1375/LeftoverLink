@@ -90,7 +90,7 @@
                             @endif
 
                             @if($item->donation_status)
-                                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500 text-white">Donation</span>
+                                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#FACC15] text-[#422006]">Donation</span>
                             @endif
                         </div>
                     </div>
@@ -114,7 +114,7 @@
                         <!-- Info details -->
                         <div class="space-y-1 text-xs text-[#666666] border-t border-gray-100 pt-2.5">
                             <div class="flex items-center justify-between">
-                                <span class="font-bold text-[#2E7D32]">
+                                <span class="font-bold {{ $item->donation_status ? 'text-[#CA8A04]' : 'text-[#2E7D32]' }}">
                                     {{ $item->donation_status ? 'FREE Donation' : '৳' . number_format($item->price, 2) }}
                                 </span>
                                 <span class="font-medium text-[#222222]">{{ $item->quantity }} items remaining</span>

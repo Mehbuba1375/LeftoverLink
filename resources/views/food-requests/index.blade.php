@@ -164,7 +164,7 @@
                             {{-- Details --}}
                             <div class="space-y-2 text-xs text-[#666666] border-t border-gray-100 pt-3">
                                 <div class="flex items-center justify-between">
-                                    <span class="text-xs font-bold text-[#F59E0B] uppercase tracking-wider">
+                                    <span class="text-xs font-bold text-[#CA8A04] uppercase tracking-wider">
                                         <i class="fa-solid fa-heart mr-1"></i> Free Donation
                                     </span>
                                     @if($req->food)

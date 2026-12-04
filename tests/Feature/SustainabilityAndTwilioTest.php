@@ -6,7 +6,6 @@ use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\Reservation;
 use App\Models\User;
-use App\Services\TwilioSmsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Tests\TestCase;
@@ -117,19 +116,6 @@ class SustainabilityAndTwilioTest extends TestCase
 
         // community_members = 2 (consumer $user, and ngo $ngo)
         $this->assertEquals(2, $stats['community_members']);
-    }
-
-    /**
-     * Test Twilio SMS service configuration toggles.
-     */
-    public function test_twilio_sms_service_deactivates_when_disabled()
-    {
-        config(['twilio.enabled' => false]);
-        
-        $smsService = new TwilioSmsService();
-        $sent = $smsService->sendSms('+8801700000000', 'Test message');
-        
-        $this->assertFalse($sent);
     }
 
     /**

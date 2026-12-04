@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="max-w-3xl mx-auto py-6 space-y-6">
+<div class="max-w-3xl mx-auto pb-6 space-y-6">
 
     <div class="flex items-center justify-between border-b border-gray-200/60 pb-4">
         <div>
@@ -178,6 +178,130 @@
                 </button>
             </div>
         </form>
+    </div>
+
+    <!-- Browser Push Notifications Card -->
+    <div x-data="{
+        isWebConfigured: {{ \App\Services\FcmPushService::isWebConfigured() ? 'true' : 'false' }},
+        supported: typeof window !== 'undefined' && ('Notification' in window) && ('serviceWorker' in navigator),
+        permission: (typeof window !== 'undefined' && 'Notification' in window) ? Notification.permission : 'default',
+        hasLocalToken: (typeof window !== 'undefined' && window.leftoverLinkFcm) ? window.leftoverLinkFcm.hasSyncedDeviceToken() : false,
+        devicesCount: {{ (int) $user->fcmTokens()->count() }},
+        busy: false,
+        statusMessage: '',
+        statusError: '',
+        async init() {
+            window.addEventListener('leftoverlink-fcm-state-changed', (e) => {
+                if (e && e.detail) {
+                    this.hasLocalToken = Boolean(e.detail.registered);
+                    if (typeof e.detail.devicesCount === 'number') {
+                        this.devicesCount = e.detail.devicesCount;
+                    }
+                }
+            });
+            if (this.supported && this.isWebConfigured && window.leftoverLinkFcm) {
+                const state = await window.leftoverLinkFcm.syncExistingRegistration();
+                this.permission = ('Notification' in window) ? Notification.permission : this.permission;
+                if (state) {
+                    this.hasLocalToken = Boolean(state.registered);
+                    if (typeof state.devicesCount === 'number') {
+                        this.devicesCount = state.devicesCount;
+                    }
+                }
+            }
+        },
+        async enableNotifications() {
+            this.statusMessage = '';
+            this.statusError = '';
+            if (!this.supported) {
+                this.statusError = 'Push notifications are not supported by this browser.';
+                return;
+            }
+            if (!this.isWebConfigured || !window.leftoverLinkFcm) {
+                this.statusError = 'Firebase web push configuration is not configured yet in the environment.';
+                return;
+            }
+            this.busy = true;
+            try {
+                const res = await window.leftoverLinkFcm.enable();
+                this.permission = Notification.permission;
+                if (res && res.ok) {
+                    this.hasLocalToken = true;
+                    this.devicesCount = res.activeDevicesCount ?? Math.max(1, this.devicesCount);
+                    this.statusMessage = 'Browser push notifications enabled for this device.';
+                } else {
+                    this.statusError = (res && res.message) ? res.message : 'Unable to enable browser push notifications.';
+                }
+            } catch (e) {
+                this.statusError = (e && e.message) ? e.message : 'Permission request failed or was dismissed.';
+            } finally {
+                this.busy = false;
+            }
+        },
+        async disableNotifications() {
+            this.statusMessage = '';
+            this.statusError = '';
+            this.busy = true;
+            try {
+                if (window.leftoverLinkFcm) {
+                    const res = await window.leftoverLinkFcm.disable();
+                    this.hasLocalToken = false;
+                    if (res && typeof res.active_devices_count === 'number') {
+                        this.devicesCount = res.active_devices_count;
+                    }
+                    this.statusMessage = 'Browser push notifications disabled on this browser.';
+                }
+            } catch (e) {
+                this.statusError = 'Could not remove browser device token.';
+            } finally {
+                this.busy = false;
+            }
+        }
+    }" class="bg-white rounded-xl shadow-xs border border-gray-100 p-6 sm:p-8 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+                <h2 class="text-base font-bold text-[#222222] flex items-center gap-2">
+                    <i class="fa-solid fa-bell text-[#2E7D32]"></i> Browser Push Notifications
+                </h2>
+            </div>
+            <span class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F5F5F5] text-[#222222] shrink-0">
+                Registered devices: <strong x-text="devicesCount"></strong>
+            </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 pt-1">
+            <template x-if="!supported">
+                <p class="text-xs text-amber-700 font-medium">Push notifications are not supported in this browser.</p>
+            </template>
+
+            <template x-if="supported && permission === 'denied'">
+                <p class="text-xs text-red-600 font-medium">Browser notification permission is blocked. Enable notifications in your browser site settings if you want push alerts.</p>
+            </template>
+
+            <template x-if="supported && permission !== 'denied'">
+                <div class="flex flex-wrap items-center gap-3">
+                    <button type="button"
+                            @click="enableNotifications()"
+                            :disabled="busy"
+                            class="px-5 py-2.5 bg-[#2E7D32] hover:bg-[#256928] disabled:opacity-60 text-white text-xs font-medium rounded-full shadow-xs transition-colors">
+                        <i class="fa-solid fa-bell mr-1.5"></i>
+                        <span x-text="hasLocalToken ? 'Refresh Push Notifications' : 'Enable Browser Notifications'"></span>
+                    </button>
+
+                    <button type="button"
+                            x-show="hasLocalToken"
+                            x-cloak
+                            @click="disableNotifications()"
+                            :disabled="busy"
+                            class="px-5 py-2.5 bg-[#F5F5F5] hover:bg-gray-200 disabled:opacity-60 text-[#222222] text-xs font-medium rounded-full transition-colors">
+                        Disable on This Browser
+                    </button>
+                </div>
+            </template>
+        </div>
+
+        <p x-show="statusMessage" x-cloak class="text-xs text-[#2E7D32] font-medium" x-text="statusMessage"></p>
+        <p x-show="statusError" x-cloak class="text-xs text-red-600 font-medium" x-text="statusError"></p>
     </div>
 
     @if($user->isProvider())

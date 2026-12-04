@@ -4,7 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Food;
 use App\Models\FoodRequest;
-use App\Services\TwilioSmsService;
+use App\Services\ActivityLogger;
+use App\Services\AppNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -78,8 +79,9 @@ class FoodRequestController extends Controller
         }
 
         $errorMessage = null;
+        $foodRequest = null;
 
-        DB::transaction(function () use ($food, $user, $validated, &$errorMessage) {
+        DB::transaction(function () use ($food, $user, $validated, &$foodRequest, &$errorMessage) {
             $lockedFood = Food::where('id', $food->id)->lockForUpdate()->first();
 
             if (!$lockedFood || $lockedFood->expiration_time <= now()) {
@@ -103,7 +105,7 @@ class FoodRequestController extends Controller
                 return;
             }
 
-            FoodRequest::create([
+            $foodRequest = FoodRequest::create([
                 'user_id' => $user->id,
                 'food_id' => $lockedFood->id,
                 'quantity' => $validated['quantity'],
@@ -119,6 +121,37 @@ class FoodRequestController extends Controller
 
         if ($errorMessage) {
             return $this->errorResponse($request, $errorMessage);
+        }
+
+        if ($foodRequest) {
+            $foodRequest->load(['user', 'food.user']);
+            $foodName = $foodRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.created',
+                description: "Submitted NGO collection request for {$foodRequest->quantity}x {$foodName}",
+                subject: $foodRequest,
+                attributes: [
+                    'food_id' => $foodRequest->food_id,
+                    'food_name' => $foodName,
+                    'quantity' => $foodRequest->quantity,
+                    'status' => $foodRequest->status,
+                ],
+                subjectTitle: "#{$foodRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $foodRequest->food?->user,
+                type: 'food_request.created',
+                title: 'New NGO Collection Request',
+                message: "{$user->name} requested {$foodRequest->quantity}x {$foodName}.",
+                relatedType: 'FoodRequest',
+                relatedId: $foodRequest->id,
+                actionUrl: route('provider.reservations', ['tab' => 'ngo'])
+            );
         }
 
         if ($request->wantsJson()) {
@@ -214,10 +247,31 @@ class FoodRequestController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendNgoRequestApproved($foodRequest->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.approved',
+                description: "Approved NGO collection request #{$freshRequest->id} ({$foodName})",
+                subject: $freshRequest,
+                old: ['status' => FoodRequest::STATUS_PENDING],
+                attributes: ['status' => FoodRequest::STATUS_APPROVED, 'quantity' => $freshRequest->quantity],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->user,
+                type: 'food_request.approved',
+                title: 'Collection Request Approved',
+                message: "Your NGO collection request for {$freshRequest->quantity}x {$foodName} was approved.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('food-requests.index')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -293,10 +347,38 @@ class FoodRequestController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendNgoScheduleAdjusted($foodRequest->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.schedule_adjusted',
+                description: "Proposed new pickup schedule for NGO request #{$freshRequest->id} ({$foodName})",
+                subject: $freshRequest,
+                old: [
+                    'pickup_date' => $freshRequest->preferred_pickup_date?->format('Y-m-d'),
+                    'pickup_time' => $freshRequest->preferred_pickup_time,
+                ],
+                attributes: [
+                    'status' => FoodRequest::STATUS_AWAITING_NGO_SCHEDULE_APPROVAL,
+                    'proposed_pickup_date' => $validated['adjusted_pickup_date'],
+                    'proposed_pickup_time' => $validated['adjusted_pickup_time'],
+                ],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->user,
+                type: 'food_request.schedule_adjusted',
+                title: 'New Pickup Schedule Proposed',
+                message: "Provider proposed a new pickup schedule for {$foodName} ({$validated['adjusted_pickup_date']} at {$validated['adjusted_pickup_time']}).",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('food-requests.index')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -369,10 +451,35 @@ class FoodRequestController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendNgoScheduleAcceptedToProvider($foodRequest->fresh()->load(['user', 'food.user']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food.user']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.schedule_accepted',
+                description: "NGO accepted proposed pickup schedule for request #{$freshRequest->id} ({$foodName})",
+                subject: $freshRequest,
+                old: ['status' => FoodRequest::STATUS_AWAITING_NGO_SCHEDULE_APPROVAL],
+                attributes: [
+                    'status' => FoodRequest::STATUS_APPROVED,
+                    'approved_pickup_date' => $freshRequest->approved_pickup_date?->format('Y-m-d'),
+                    'approved_pickup_time' => $freshRequest->approved_pickup_time,
+                ],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->food?->user,
+                type: 'food_request.schedule_accepted',
+                title: 'NGO Accepted Pickup Schedule',
+                message: "{$user->name} accepted the proposed pickup schedule for {$foodName}.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('provider.reservations', ['tab' => 'ngo'])
+            );
         }
 
         if ($request->wantsJson()) {
@@ -416,6 +523,33 @@ class FoodRequestController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.ready_for_pickup',
+                description: "Marked NGO request #{$freshRequest->id} ({$foodName}) ready for pickup",
+                subject: $freshRequest,
+                old: ['status' => FoodRequest::STATUS_APPROVED],
+                attributes: ['status' => FoodRequest::STATUS_READY_FOR_PICKUP],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->user,
+                type: 'food_request.ready_for_pickup',
+                title: 'Donation Ready for Pickup',
+                message: "Your NGO collection for {$foodName} is ready for pickup.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('food-requests.index')
+            );
+        }
+
         if ($request->wantsJson()) {
             return response()->json([
                 'message' => 'NGO collection request marked as Ready for Pickup!',
@@ -456,6 +590,32 @@ class FoodRequestController extends Controller
 
         if ($errorMessage) {
             return $this->errorResponse($request, $errorMessage);
+        }
+
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.completed',
+                description: "Completed NGO collection #{$freshRequest->id} ({$foodName})",
+                subject: $freshRequest,
+                attributes: ['status' => FoodRequest::STATUS_COMPLETED, 'quantity' => $freshRequest->quantity],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->user,
+                type: 'food_request.completed',
+                title: 'Collection Completed',
+                message: "Collection of {$freshRequest->quantity}x {$foodName} has been marked completed.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('food-requests.index')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -512,10 +672,31 @@ class FoodRequestController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendNgoRequestRejected($foodRequest->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: 'food_request.rejected',
+                description: "Rejected NGO collection request #{$freshRequest->id} ({$foodName})",
+                subject: $freshRequest,
+                old: ['status' => FoodRequest::STATUS_PENDING],
+                attributes: ['status' => FoodRequest::STATUS_REJECTED, 'quantity' => $freshRequest->quantity],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->user,
+                type: 'food_request.rejected',
+                title: 'Collection Request Rejected',
+                message: "Your NGO collection request for {$freshRequest->quantity}x {$foodName} was rejected.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('food-requests.index')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -541,14 +722,17 @@ class FoodRequestController extends Controller
         }
 
         $errorMessage = null;
+        $wasAwaitingSchedule = false;
 
-        DB::transaction(function () use ($foodRequest, &$errorMessage) {
+        DB::transaction(function () use ($foodRequest, &$wasAwaitingSchedule, &$errorMessage) {
             $lockedRequest = FoodRequest::where('id', $foodRequest->id)->lockForUpdate()->first();
 
             if (!$lockedRequest || !$lockedRequest->canBeCancelled()) {
                 $errorMessage = 'This NGO collection request cannot be cancelled in its current state.';
                 return;
             }
+
+            $wasAwaitingSchedule = $lockedRequest->isAwaitingNgoScheduleApproval();
 
             if ($lockedRequest->stock_deducted && $lockedRequest->food_id) {
                 $lockedFood = Food::where('id', $lockedRequest->food_id)->lockForUpdate()->first();
@@ -567,6 +751,35 @@ class FoodRequestController extends Controller
 
         if ($errorMessage) {
             return $this->errorResponse($request, $errorMessage);
+        }
+
+        $freshRequest = $foodRequest->fresh()?->load(['user', 'food.user']);
+        if ($freshRequest) {
+            $foodName = $freshRequest->food?->food_name ?? 'Donated Food';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'food_request',
+                event: $wasAwaitingSchedule ? 'food_request.schedule_rejected' : 'food_request.cancelled',
+                description: ($wasAwaitingSchedule ? 'NGO declined proposed pickup schedule' : 'NGO cancelled collection request') . " for {$foodName}",
+                subject: $freshRequest,
+                old: ['status' => $wasAwaitingSchedule ? FoodRequest::STATUS_AWAITING_NGO_SCHEDULE_APPROVAL : 'active'],
+                attributes: ['status' => FoodRequest::STATUS_CANCELLED],
+                subjectTitle: "#{$freshRequest->id} — {$foodName}",
+                subjectTypeLabel: 'NGO Collection Request'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshRequest->food?->user,
+                type: $wasAwaitingSchedule ? 'food_request.schedule_rejected' : 'food_request.cancelled',
+                title: $wasAwaitingSchedule ? 'NGO Declined Proposed Schedule' : 'NGO Cancelled Collection Request',
+                message: $wasAwaitingSchedule
+                    ? "{$user->name} declined the proposed pickup schedule for {$foodName}."
+                    : "{$user->name} cancelled their collection request for {$foodName}.",
+                relatedType: 'FoodRequest',
+                relatedId: $freshRequest->id,
+                actionUrl: route('provider.reservations', ['tab' => 'ngo'])
+            );
         }
 
         if ($request->wantsJson()) {

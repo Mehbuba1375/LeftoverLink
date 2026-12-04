@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Favorite;
 use App\Models\Food;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
 
 class FavoriteController extends Controller
@@ -16,7 +17,9 @@ class FavoriteController extends Controller
         $user = auth()->user();
         
         $favoriteFoods = $user->favoriteFoods()
-            ->with(['user', 'reviews'])
+            ->with(['user:id,name,address'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
             ->latest('favorites.created_at')
             ->get();
 
@@ -42,6 +45,17 @@ class FavoriteController extends Controller
             $favorite->delete();
             $isFavorited = false;
             $message = 'Removed from Favorites.';
+
+            ActivityLogger::log(
+                actor: auth()->user(),
+                logName: 'favorite',
+                event: 'favorite.removed',
+                description: "Removed {$food->food_name} from favorites",
+                subject: $food,
+                context: ['food_id' => $food->id],
+                subjectTitle: $food->food_name,
+                subjectTypeLabel: 'Food Listing'
+            );
         } else {
             Favorite::create([
                 'user_id' => $userId,
@@ -49,6 +63,17 @@ class FavoriteController extends Controller
             ]);
             $isFavorited = true;
             $message = 'Added to Favorites.';
+
+            ActivityLogger::log(
+                actor: auth()->user(),
+                logName: 'favorite',
+                event: 'favorite.added',
+                description: "Added {$food->food_name} to favorites",
+                subject: $food,
+                context: ['food_id' => $food->id],
+                subjectTitle: $food->food_name,
+                subjectTypeLabel: 'Food Listing'
+            );
         }
 
         if ($request->wantsJson()) {

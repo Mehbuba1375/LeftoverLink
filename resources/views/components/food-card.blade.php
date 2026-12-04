@@ -6,7 +6,30 @@
     $reviewsCount = $item['reviews_count'] ?? 0;
     $avgRating = $item['average_rating'] ?? 0.0;
     $foodId = $item['id'] ?? 0;
+    $providerId = $item['provider_id'] ?? ($item['user_id'] ?? 0);
     $isFavorited = !empty($item['is_favorited']) || (auth()->check() && $foodId && auth()->user()->favoriteFoods->contains($foodId));
+    $detailPayload = [
+        'id' => $foodId,
+        'user_id' => $item['user_id'] ?? $providerId,
+        'provider_id' => $providerId,
+        'provider_name' => $item['provider_name'] ?? 'Food Provider',
+        'provider_address' => $item['provider_address'] ?? null,
+        'distance_km' => $item['distance_km'] ?? null,
+        'food_name' => $item['food_name'] ?? 'Food Listing',
+        'description' => $item['description'] ?? null,
+        'category' => $item['category'] ?? 'General',
+        'image_url' => $item['image_url'] ?? asset('images/default-food.png'),
+        'approximate_weight' => $item['approximate_weight'] ?? null,
+        'formatted_weight' => $item['formatted_weight'] ?? null,
+        'expiration_time' => $item['expiration_time'] ?? 'Not specified',
+        'average_rating' => (float) $avgRating,
+        'reviews_count' => (int) $reviewsCount,
+        'pickup_window' => $item['pickup_window'] ?? 'Flexible',
+        'quantity' => (int) ($item['quantity'] ?? 0),
+        'donation_status' => !empty($item['donation_status']),
+        'price' => $item['price'] ?? 0,
+        'is_expired' => $isExpired,
+    ];
 @endphp
 
 <div x-data="{ favorited: {{ $isFavorited ? 'true' : 'false' }} }" class="bg-white rounded-xl shadow-xs border border-gray-100/90 overflow-hidden flex flex-col hover:-translate-y-1 hover:shadow-md transition-all duration-300 group">
@@ -15,12 +38,13 @@
     <div class="relative h-44 bg-gray-100 overflow-hidden shrink-0">
         <img src="{{ $item['image_url'] ?? asset('images/default-food.png') }}" 
              alt="{{ $item['food_name'] ?? 'Food item' }}" 
+             decoding="async"
              class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
 
         <!-- Top Badges -->
         <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
             @if(!empty($item['donation_status']))
-                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#F59E0B] text-white shadow-xs">
+                <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FACC15] text-[#422006] shadow-xs">
                     <i class="fa-solid fa-hand-holding-heart mr-1"></i> Donation
                 </span>
             @else
@@ -69,17 +93,23 @@
     <div class="p-4 flex-1 flex flex-col justify-between space-y-3">
         
         <div class="space-y-1.5">
-            <!-- Food Title -->
-            <h3 class="font-heading font-bold text-base text-[#222222] line-clamp-1 group-hover:text-[#2E7D32] transition-colors">
-                {{ $item['food_name'] ?? 'Food Listing' }}
+            <!-- Clickable Food Title (Opens Food Details Modal) -->
+            <h3 class="font-heading font-bold text-base text-[#222222] leading-snug">
+                <button type="button"
+                        @click.stop.prevent="$store.marketplace.openFoodDetailModal({{ \Illuminate\Support\Js::from($detailPayload) }})"
+                        class="text-left w-full line-clamp-1 group-hover:text-[#2E7D32] hover:!text-[#D97706] hover:underline decoration-[#D97706]/60 underline-offset-2 transition-colors duration-200 cursor-pointer focus:outline-none">
+                    {{ $item['food_name'] ?? 'Food Listing' }}
+                </button>
             </h3>
 
-            <!-- Provider Name & Dynamic Rating -->
+            <!-- Clickable Provider Name & Dynamic Food Rating -->
             <div class="flex items-center justify-between text-xs text-[#666666]">
-                <span class="flex items-center gap-1.5 truncate max-w-[160px]">
-                    <i class="fa-solid fa-store text-[#2E7D32]"></i>
-                    <span class="truncate font-medium text-[#222222]">{{ $item['provider_name'] ?? 'Food Provider' }}</span>
-                </span>
+                <button type="button"
+                        @click.stop.prevent="window.openProviderProfileModal({{ (int) $providerId }}, {{ isset($item['distance_km']) && $item['distance_km'] !== null ? (float) $item['distance_km'] : 'null' }})"
+                        class="group/provider flex items-center gap-1.5 truncate max-w-[160px] text-left hover:text-[#D97706] hover:underline decoration-[#D97706]/60 underline-offset-2 transition-colors duration-200 cursor-pointer focus:outline-none">
+                    <i class="fa-solid fa-store text-[#2E7D32] shrink-0"></i>
+                    <span class="truncate font-medium text-[#222222] group-hover/provider:text-[#D97706] transition-colors duration-200">{{ $item['provider_name'] ?? 'Food Provider' }}</span>
+                </button>
 
                 <!-- Rating -->
                 @if($reviewsCount > 0)
@@ -98,7 +128,7 @@
             <div class="flex items-center justify-between">
                 <span class="text-sm font-heading font-bold text-[#2E7D32]">
                     @if(!empty($item['donation_status']))
-                        <span class="text-[#F59E0B]">FREE</span>
+                        <span class="text-[#CA8A04]">FREE</span>
                     @else
                         ৳{{ number_format($item['price'] ?? 0, 2) }}
                     @endif
@@ -118,6 +148,16 @@
             <div class="flex items-center gap-1.5 text-[11px]">
                 <i class="fa-solid fa-calendar-day text-[#666666]"></i>
                 <span class="truncate">Pickup: <strong class="text-[#222222] font-medium">{{ $item['pickup_window'] ?? 'Flexible' }}</strong></span>
+            </div>
+
+            <!-- Provider Location / Address -->
+            <div class="flex items-center gap-1.5 text-[11px]">
+                <i class="fa-solid fa-location-dot text-[#2E7D32] shrink-0"></i>
+                @if(!empty($item['provider_address']))
+                    <span class="truncate" title="{{ $item['provider_address'] }}">Location: <strong class="text-[#222222] font-medium">{{ $item['provider_address'] }}</strong></span>
+                @else
+                    <span class="truncate text-gray-400 italic">Location unavailable</span>
+                @endif
             </div>
         </div>
 

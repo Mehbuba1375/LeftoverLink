@@ -135,8 +135,8 @@
         </div>
     </div>
 
-    {{-- ── NGO Impact & SMS Banner ──────────────────────────────────────────── --}}
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    {{-- ── NGO Impact ─────────────────────────────────────────────────────── --}}
+    <div class="grid grid-cols-1 gap-6">
 
         {{-- NGO Impact Card --}}
         <div class="bg-gradient-to-br from-[#2E7D32] to-[#66BB6A] rounded-2xl p-6 text-white shadow-md shadow-[#2E7D32]/20">
@@ -157,27 +157,6 @@
                             <div class="bg-white rounded-full h-2 transition-all" style="width: {{ $ngoPercent }}%"></div>
                         </div>
                         <span class="text-xs font-semibold text-white/90">{{ $ngoPercent }}% via NGOs</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        {{-- SMS Notifications Banner --}}
-        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-6">
-            <div class="flex items-start gap-4">
-                <div class="w-14 h-14 rounded-2xl bg-blue-50 flex items-center justify-center shrink-0">
-                    <i class="fa-solid fa-mobile-screen-button text-blue-500 text-2xl"></i>
-                </div>
-                <div>
-                    <h3 class="font-heading font-bold text-lg text-[#222222]">SMS Notifications Active</h3>
-                    <p class="text-sm text-[#666666] mt-1">
-                        LeftoverLink automatically sends SMS pickup reminders and status updates to consumers and NGOs via the Twilio API, keeping everyone informed at every step.
-                    </p>
-                    <div class="mt-4 flex flex-wrap gap-2">
-                        <span class="text-[10px] font-semibold px-2.5 py-1 bg-[#2E7D32]/10 text-[#2E7D32] rounded-full"><i class="fa-solid fa-check mr-1"></i>Reservation Confirmation</span>
-                        <span class="text-[10px] font-semibold px-2.5 py-1 bg-[#2E7D32]/10 text-[#2E7D32] rounded-full"><i class="fa-solid fa-check mr-1"></i>Pickup Reminders</span>
-                        <span class="text-[10px] font-semibold px-2.5 py-1 bg-[#2E7D32]/10 text-[#2E7D32] rounded-full"><i class="fa-solid fa-check mr-1"></i>Status Updates</span>
-                        <span class="text-[10px] font-semibold px-2.5 py-1 bg-[#2E7D32]/10 text-[#2E7D32] rounded-full"><i class="fa-solid fa-check mr-1"></i>NGO Alerts</span>
                     </div>
                 </div>
             </div>

@@ -7,6 +7,9 @@
 
     <title>{{ config('app.name', 'LeftoverLink') }} - Rescue Surplus Food</title>
 
+    <!-- Hide x-cloak elements synchronously before deferred scripts/CSS execute -->
+    <style>[x-cloak] { display: none !important; }</style>
+
     <!-- Google Fonts: Poppins -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -55,8 +58,10 @@
                 distanceCache: {},
                 showFilterDrawer: false,
                 itemsCount: 0,
+                totalFavoritesCount: (typeof window !== 'undefined' && typeof window.__initialTotalFavoritesCount === 'number') ? window.__initialTotalFavoritesCount : null,
                 foods: [],
                 initialized: false,
+                _ssrHydrated: false,
                 filters: {
                     search: '{{ request("search") }}',
                     category: '{{ request("category", "all") }}',
@@ -203,6 +208,28 @@
                         return;
                     }
 
+                    if (
+                        showLoading === false &&
+                        !this._ssrHydrated &&
+                        window.__initialMarketplaceState &&
+                        window.__initialMarketplaceState.path === path &&
+                        this.filters.sort === 'latest' &&
+                        !this.filters.search &&
+                        this.filters.category === 'all' &&
+                        this.filters.provider_id === 'all' &&
+                        !this.filters.min_price &&
+                        !this.filters.max_price &&
+                        (path !== '/donations' || this.filters.type === 'donated') &&
+                        (path === '/donations' || this.filters.type === 'all')
+                    ) {
+                        this._ssrHydrated = true;
+                        this.foods = window.__initialMarketplaceState.data || [];
+                        this.itemsCount = window.__initialMarketplaceState.count || 0;
+                        this.initialized = true;
+                        this.loading = false;
+                        return;
+                    }
+
                     let userCoords = null;
                     if (this.filters.sort === 'nearest') {
                         userCoords = await this.resolveUserLocation();
@@ -244,6 +271,9 @@
                         const json = await res.json();
                         this.foods = json.data || [];
                         this.itemsCount = json.count || 0;
+                        if (typeof json.total_favorites_count === 'number') {
+                            this.totalFavoritesCount = json.total_favorites_count;
+                        }
                         this.initialized = true;
                         window.dispatchEvent(new CustomEvent('marketplace-foods-updated', { 
                             detail: { 
@@ -289,6 +319,9 @@
                         if (window.location.pathname === '/favorites' && !data.is_favorited) {
                             this.foods = this.foods.filter(f => f.id !== foodId);
                             this.itemsCount = this.foods.length;
+                            if (typeof this.totalFavoritesCount === 'number') {
+                                this.totalFavoritesCount = Math.max(0, this.totalFavoritesCount - 1);
+                            }
                         }
                     } catch (e) {
                         console.error("Favorite toggle error:", e);
@@ -444,6 +477,49 @@
                     }
                     this.ngoError = '';
                     this.ngoSubmitting = true;
+                },
+                // Shared Food Details Modal State (Informational popup triggered from food card titles)
+                foodDetailModalOpen: false,
+                foodDetailItem: null,
+                formatFoodWeight(weight) {
+                    if (weight === null || weight === undefined || weight === '') return 'Not specified';
+                    const num = Number(weight);
+                    if (!Number.isFinite(num) || num <= 0) return 'Not specified';
+                    return parseFloat(num.toFixed(3)) + ' kg';
+                },
+                openFoodDetailModal(item) {
+                    if (!item || !item.id) return;
+                    const weightDisplay = item.formatted_weight
+                        ? (item.formatted_weight + ' kg')
+                        : this.formatFoodWeight(item.approximate_weight);
+                    this.foodDetailItem = {
+                        id: item.id,
+                        user_id: item.user_id || item.provider_id || null,
+                        provider_id: item.provider_id || item.user_id || null,
+                        provider_name: item.provider_name || 'Food Provider',
+                        provider_address: item.provider_address || null,
+                        distance_km: (item.distance_km !== null && item.distance_km !== undefined) ? item.distance_km : null,
+                        food_name: item.food_name || 'Food Listing',
+                        description: item.description ? String(item.description).trim() : '',
+                        category: item.category || 'General',
+                        image_url: item.image_url || '{{ asset("images/default-food.png") }}',
+                        approximate_weight_display: weightDisplay,
+                        expiration_time: item.expiration_time || 'Not specified',
+                        average_rating: Number(item.average_rating || 0),
+                        reviews_count: parseInt(item.reviews_count || 0, 10) || 0,
+                        pickup_window: item.pickup_window || 'Flexible',
+                        quantity: parseInt(item.quantity ?? 0, 10) || 0,
+                        donation_status: Boolean(item.donation_status),
+                        price: parseFloat(String(item.price || '0').replace(/,/g, '')) || 0,
+                        price_formatted: (item.price !== undefined && item.price !== null) ? String(item.price) : '0.00',
+                        is_expired: Boolean(item.is_expired),
+                    };
+                    this.reserveModalOpen = false;
+                    this.ngoModalOpen = false;
+                    this.foodDetailModalOpen = true;
+                },
+                closeFoodDetailModal() {
+                    this.foodDetailModalOpen = false;
                 }
             });
         });
@@ -454,6 +530,29 @@
     <style>
         [x-cloak] { display: none !important; }
         body { font-family: 'Poppins', sans-serif; }
+
+        /* Hide visual scrollbars cleanly across the app while keeping scrolling functional */
+        * {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        *::-webkit-scrollbar {
+            display: none;
+            width: 0;
+            height: 0;
+        }
+
+        /* Consistent native dropdown chevron alignment inside right padding */
+        select:not([multiple]):not([size]) {
+            -webkit-appearance: none;
+            -moz-appearance: none;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke-width='2.2' stroke='%23666666'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' d='M19.5 8.25l-7.5 7.5-7.5-7.5'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 0.85rem center;
+            background-size: 0.85rem 0.85rem;
+            padding-right: 2.35rem !important;
+        }
     </style>
 </head>
 <body class="h-full bg-[#FFF9E8] text-[#222222] antialiased selection:bg-[#2E7D32] selection:text-white">
@@ -468,52 +567,80 @@
             <!-- Fixed Top Horizontal Navigation Bar -->
             <x-topbar />
 
-            <!-- Flash Notifications -->
-            <div class="max-w-7xl mx-auto px-4 sm:px-8 mt-4 w-full">
+            <!-- Flash Toast Notifications (Auto-dismiss cleanly after 3000ms without close button) -->
+            <div class="max-w-7xl mx-auto px-4 sm:px-8 mt-4 w-full space-y-2">
                 @if (session('success'))
-                    <div x-data="{ show: true }" x-show="show" class="p-4 rounded-xl bg-[#22C55E]/10 border border-[#22C55E]/20 text-[#2E7D32] flex items-center justify-between shadow-xs">
+                    <div x-data="{ show: true, timer: null }"
+                         x-init="clearTimeout(timer); timer = setTimeout(() => show = false, 3000)"
+                         x-show="show"
+                         x-transition.opacity.duration.300ms
+                         class="p-4 rounded-xl bg-[#22C55E]/10 border border-[#22C55E]/20 text-[#2E7D32] flex items-center shadow-xs">
                         <div class="flex items-center gap-3 text-sm font-medium">
-                            <i class="fa-solid fa-circle-check text-base"></i>
+                            <i class="fa-solid fa-circle-check text-base shrink-0"></i>
                             <span>{{ session('success') }}</span>
                         </div>
-                        <button @click="show = false" class="text-[#2E7D32]/60 hover:text-[#2E7D32]"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                 @endif
 
                 @if (session('error'))
-                    <div x-data="{ show: true }" x-show="show" class="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/20 text-[#EF4444] flex items-center justify-between shadow-xs mb-2">
+                    <div x-data="{ show: true, timer: null }"
+                         x-init="clearTimeout(timer); timer = setTimeout(() => show = false, 3000)"
+                         x-show="show"
+                         x-transition.opacity.duration.300ms
+                         class="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/20 text-[#EF4444] flex items-center shadow-xs">
                         <div class="flex items-center gap-3 text-sm font-medium">
-                            <i class="fa-solid fa-circle-exclamation text-base"></i>
+                            <i class="fa-solid fa-circle-exclamation text-base shrink-0"></i>
                             <span>{{ session('error') }}</span>
                         </div>
-                        <button @click="show = false" class="text-[#EF4444]/60 hover:text-[#EF4444]"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                @endif
+
+                @if (session('warning'))
+                    <div x-data="{ show: true, timer: null }"
+                         x-init="clearTimeout(timer); timer = setTimeout(() => show = false, 3000)"
+                         x-show="show"
+                         x-transition.opacity.duration.300ms
+                         class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-center shadow-xs">
+                        <div class="flex items-center gap-3 text-sm font-medium">
+                            <i class="fa-solid fa-triangle-exclamation text-base shrink-0"></i>
+                            <span>{{ session('warning') }}</span>
+                        </div>
                     </div>
                 @endif
 
                 @if (session('info'))
-                    <div x-data="{ show: true }" x-show="show" class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-between shadow-xs mb-2">
+                    <div x-data="{ show: true, timer: null }"
+                         x-init="clearTimeout(timer); timer = setTimeout(() => show = false, 3000)"
+                         x-show="show"
+                         x-transition.opacity.duration.300ms
+                         class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center shadow-xs">
                         <div class="flex items-center gap-3 text-sm font-medium">
-                            <i class="fa-solid fa-circle-info text-base"></i>
+                            <i class="fa-solid fa-circle-info text-base shrink-0"></i>
                             <span>{{ session('info') }}</span>
                         </div>
-                        <button @click="show = false" class="text-blue-500 hover:text-blue-700"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                 @endif
 
                 @if ($errors->any())
-                    <div x-data="{ show: true }" x-show="show" class="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/20 text-[#EF4444] flex items-start justify-between shadow-xs mb-2">
+                    <div x-data="{ show: true, timer: null }"
+                         x-init="clearTimeout(timer); timer = setTimeout(() => show = false, 3000)"
+                         x-show="show"
+                         x-transition.opacity.duration.300ms
+                         class="p-4 rounded-xl bg-[#EF4444]/10 border border-[#EF4444]/20 text-[#EF4444] flex items-start shadow-xs">
                         <div class="text-xs font-medium space-y-1">
                             @foreach ($errors->all() as $error)
-                                <div class="flex items-center gap-2"><i class="fa-solid fa-circle-exclamation"></i><span>{{ $error }}</span></div>
+                                <div class="flex items-center gap-2"><i class="fa-solid fa-circle-exclamation shrink-0"></i><span>{{ $error }}</span></div>
                             @endforeach
                         </div>
-                        <button @click="show = false" class="text-[#EF4444]/60 hover:text-[#EF4444]"><i class="fa-solid fa-xmark"></i></button>
                     </div>
                 @endif
             </div>
 
-            <!-- Page Main Content View -->
-            <main class="flex-1 p-4 sm:p-8">
+            <!-- Page Main Content View (Match Home & Available Donations top spacing across other pages) -->
+            @php
+                $isMarketplaceReferencePage = request()->routeIs('home', 'marketplace.index', 'donations.index');
+            @endphp
+            <main class="flex-1 {{ $isMarketplaceReferencePage ? 'p-4 sm:p-8' : 'px-4 pb-4 pt-1 sm:px-8 sm:pb-8 sm:pt-1' }}">
                 @yield('content')
             </main>
         </div>
@@ -533,7 +660,7 @@
                         <img :src="$store.marketplace.reserveItem.image_url" :alt="$store.marketplace.reserveItem.food_name" class="w-10 h-10 rounded-lg object-cover shrink-0 bg-gray-100">
                         <div class="min-w-0">
                             <h3 class="text-base font-heading font-bold text-[#222222] truncate">Reserve <span x-text="$store.marketplace.reserveItem.food_name"></span></h3>
-                            <p class="text-[11px] font-semibold" :class="$store.marketplace.reserveItem.donation_status ? 'text-[#F59E0B]' : 'text-[#2E7D32]'" x-text="$store.marketplace.reserveItem.donation_status ? 'FREE Donation' : ('৳' + Number($store.marketplace.reserveItem.price).toFixed(2) + ' per item')"></p>
+                            <p class="text-[11px] font-semibold" :class="$store.marketplace.reserveItem.donation_status ? 'text-[#CA8A04]' : 'text-[#2E7D32]'" x-text="$store.marketplace.reserveItem.donation_status ? 'FREE Donation' : ('৳' + Number($store.marketplace.reserveItem.price).toFixed(2) + ' per item')"></p>
                         </div>
                     </div>
                     <button type="button" @click="$store.marketplace.closeReserveModal()" class="text-[#666666] hover:text-[#222222] shrink-0"><i class="fa-solid fa-xmark"></i></button>
@@ -651,6 +778,620 @@
             </div>
         </template>
     </div>
+
+    <!-- Shared Viewport-Level Food Details Modal (Informational Popup from Food Card Titles) -->
+    <div x-data
+         x-show="$store.marketplace.foodDetailModalOpen"
+         x-cloak
+         @keydown.escape.window="$store.marketplace.closeFoodDetailModal()"
+         @click.self="$store.marketplace.closeFoodDetailModal()"
+         class="fixed inset-0 z-[9998] overflow-y-auto bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+        <template x-if="$store.marketplace.foodDetailItem">
+            <div @click.stop class="bg-white w-full max-w-lg max-h-[90vh] rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden text-left">
+                <!-- Prominent Food Image Header -->
+                <div class="relative h-48 sm:h-52 bg-gray-100 shrink-0">
+                    <img :src="$store.marketplace.foodDetailItem.image_url"
+                         :alt="$store.marketplace.foodDetailItem.food_name"
+                         class="w-full h-full object-cover">
+
+                    <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                        <span x-show="$store.marketplace.foodDetailItem.donation_status"
+                              class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FACC15] text-[#422006] shadow-xs">
+                            <i class="fa-solid fa-hand-holding-heart mr-1"></i> Donation
+                        </span>
+                        <span x-show="!$store.marketplace.foodDetailItem.donation_status"
+                              class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#2E7D32] text-white shadow-xs">
+                            <i class="fa-solid fa-tags mr-1"></i> Discounted
+                        </span>
+                        <span x-show="$store.marketplace.foodDetailItem.is_expired"
+                              class="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#EF4444] text-white shadow-xs">
+                            Expired
+                        </span>
+                    </div>
+
+                    <button type="button"
+                            @click="$store.marketplace.closeFoodDetailModal()"
+                            aria-label="Close food details modal"
+                            class="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-[#222222] flex items-center justify-center shadow-sm transition-colors">
+                        <i class="fa-solid fa-xmark text-sm"></i>
+                    </button>
+
+                    <div class="absolute bottom-2.5 left-3">
+                        <span class="px-2.5 py-0.5 rounded-md text-[10px] font-semibold bg-black/65 text-white backdrop-blur-xs"
+                              x-text="$store.marketplace.foodDetailItem.category"></span>
+                    </div>
+                </div>
+
+                <!-- Scrollable Food Information Body -->
+                <div class="p-5 sm:p-6 overflow-y-auto space-y-4 flex-1">
+                    <!-- Top Row: Food Name (Left) + Average Food Rating (Upper-Right Corner) -->
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <h3 class="text-lg sm:text-xl font-heading font-extrabold text-[#222222] leading-snug break-words"
+                                x-text="$store.marketplace.foodDetailItem.food_name"></h3>
+                            <p class="text-xs text-[#666666] mt-0.5 flex items-center gap-1.5">
+                                <i class="fa-solid fa-store text-[#2E7D32]"></i>
+                                <span class="font-medium text-[#222222]" x-text="$store.marketplace.foodDetailItem.provider_name"></span>
+                            </p>
+                        </div>
+
+                        <!-- Average Food Reviews/Rating (Upper-right corner of info section) -->
+                        <div class="shrink-0 text-right">
+                            <template x-if="$store.marketplace.foodDetailItem.reviews_count > 0">
+                                <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-600 text-xs font-bold">
+                                    <i class="fa-solid fa-star text-amber-500"></i>
+                                    <span x-text="Number($store.marketplace.foodDetailItem.average_rating).toFixed(1)"></span>
+                                    <span class="text-[10px] font-medium text-[#666666]"
+                                          x-text="'(' + $store.marketplace.foodDetailItem.reviews_count + ')'"></span>
+                                </div>
+                            </template>
+                            <template x-if="!$store.marketplace.foodDetailItem.reviews_count || $store.marketplace.foodDetailItem.reviews_count === 0">
+                                <span class="inline-block px-2.5 py-1 rounded-xl bg-gray-100 text-[11px] text-[#666666] font-medium italic">
+                                    No reviews yet
+                                </span>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- Description Underneath -->
+                    <div class="bg-[#FFF9E8]/60 border border-[#EFE5CD]/80 rounded-xl p-3.5">
+                        <span class="block text-[10px] font-bold uppercase tracking-wider text-[#666666] mb-1">Description</span>
+                        <p class="text-xs sm:text-sm text-[#444444] leading-relaxed whitespace-pre-line"
+                           x-text="$store.marketplace.foodDetailItem.description ? $store.marketplace.foodDetailItem.description : 'No description provided.'"></p>
+                    </div>
+
+                    <!-- Organized Listing Metadata Grid -->
+                    <div class="grid grid-cols-2 gap-3 text-xs">
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Price</span>
+                            <p class="mt-0.5 text-sm font-heading font-bold"
+                               :class="$store.marketplace.foodDetailItem.donation_status ? 'text-[#CA8A04]' : 'text-[#2E7D32]'"
+                               x-text="$store.marketplace.foodDetailItem.donation_status ? 'FREE (৳0.00)' : ('৳' + Number($store.marketplace.foodDetailItem.price).toFixed(2))"></p>
+                        </div>
+
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Listing Type</span>
+                            <p class="mt-0.5 font-semibold text-[#222222]"
+                               x-text="$store.marketplace.foodDetailItem.donation_status ? 'Free Donation' : 'Discounted Listing'"></p>
+                        </div>
+
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Available Quantity</span>
+                            <p class="mt-0.5 font-semibold text-[#222222]"
+                               x-text="$store.marketplace.foodDetailItem.quantity + ($store.marketplace.foodDetailItem.quantity === 1 ? ' item left' : ' items left')"></p>
+                        </div>
+
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Approximate Weight</span>
+                            <p class="mt-0.5 font-semibold text-[#222222]"
+                               x-text="$store.marketplace.foodDetailItem.approximate_weight_display"></p>
+                        </div>
+
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Expiry Date</span>
+                            <p class="mt-0.5 font-semibold text-[#222222]"
+                               x-text="$store.marketplace.foodDetailItem.expiration_time"></p>
+                        </div>
+
+                        <div class="bg-[#F9FAF9] border border-gray-100 rounded-xl p-3">
+                            <span class="block text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Pickup Time</span>
+                            <p class="mt-0.5 font-semibold text-[#222222]"
+                               x-text="$store.marketplace.foodDetailItem.pickup_window"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    <!-- Shared Food Provider Profile Modal (Used by Map Marker Popup and Food Cards) -->
+    <script>
+        window.openProviderProfileModal = function (providerId, distanceKm) {
+            window.dispatchEvent(new CustomEvent('open-provider-profile', {
+                detail: { providerId: providerId, distanceKm: distanceKm }
+            }));
+        };
+
+        function providerProfileModalComponent() {
+            return {
+                modalOpen: false,
+                loading: false,
+                error: '',
+                provider: null,
+                listings: [],
+                markerDistanceKm: null,
+                async openModal(detail) {
+                    if (!detail || !detail.providerId) return;
+                    this.modalOpen = true;
+                    this.loading = true;
+                    this.error = '';
+                    this.provider = null;
+                    this.listings = [];
+                    this.markerDistanceKm = (detail.distanceKm !== null && detail.distanceKm !== undefined && Number.isFinite(Number(detail.distanceKm)))
+                        ? Number(detail.distanceKm)
+                        : null;
+
+                    try {
+                        const params = new URLSearchParams();
+                        const store = window.Alpine ? Alpine.store('marketplace') : null;
+                        const currentUser = window.marketplaceCurrentUser || (store && (store.userLocation || store.savedUserLocation)) || null;
+                        if (currentUser && currentUser.latitude && currentUser.longitude) {
+                            params.append('user_lat', currentUser.latitude);
+                            params.append('user_lng', currentUser.longitude);
+                        }
+                        const query = params.toString();
+                        const res = await fetch('/marketplace/api/providers/' + Number(detail.providerId) + (query ? '?' + query : ''), {
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        if (!res.ok) {
+                            throw new Error('Unable to load food provider profile.');
+                        }
+                        const data = await res.json();
+                        this.provider = data.provider || null;
+                        this.listings = data.listings || [];
+                    } catch (e) {
+                        this.error = e.message || 'Could not load food provider details.';
+                    } finally {
+                        this.loading = false;
+                    }
+                },
+                closeModal() {
+                    this.modalOpen = false;
+                    this.loading = false;
+                    this.error = '';
+                },
+                formattedDistance() {
+                    if (this.markerDistanceKm !== null) {
+                        return this.markerDistanceKm.toFixed(1) + ' km away';
+                    }
+                    if (this.provider && this.provider.distance_km !== null && this.provider.distance_km !== undefined) {
+                        return Number(this.provider.distance_km).toFixed(1) + ' km away';
+                    }
+                    return 'Distance unavailable';
+                }
+            };
+        }
+    </script>
+
+    <div x-data="providerProfileModalComponent()"
+         @open-provider-profile.window="openModal($event.detail)"
+         @keydown.escape.window="if (modalOpen) closeModal()">
+        <template x-teleport="body">
+            <div x-show="modalOpen"
+                 x-cloak
+                 @click.self="closeModal()"
+                 class="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+                <div @click.stop class="bg-white w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden text-left">
+
+                    <!-- Modal Header with Close Button -->
+                    <div class="px-6 py-4 border-b border-gray-100 flex items-start justify-between gap-4 shrink-0 bg-white">
+                        <div class="flex items-center gap-3.5 min-w-0">
+                            <div class="w-12 h-12 rounded-full bg-[#2E7D32]/10 text-[#2E7D32] flex items-center justify-center font-bold text-lg overflow-hidden shrink-0">
+                                <template x-if="provider && provider.profile_photo_url">
+                                    <img :src="provider.profile_photo_url" :alt="provider.name" class="w-full h-full object-cover">
+                                </template>
+                                <template x-if="!provider || !provider.profile_photo_url">
+                                    <span x-text="provider && provider.name ? provider.name.charAt(0).toUpperCase() : 'P'"></span>
+                                </template>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-lg font-heading font-bold text-[#222222] truncate" x-text="provider ? provider.name : 'Food Provider Profile'"></h3>
+                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#666666] mt-0.5">
+                                    <template x-if="provider && provider.address">
+                                        <span class="inline-flex items-center gap-1"><i class="fa-solid fa-location-dot text-[#2E7D32]"></i> <span x-text="provider.address"></span></span>
+                                    </template>
+                                    <span class="inline-flex items-center gap-1 text-[#2E7D32] font-medium">
+                                        <i class="fa-solid fa-location-arrow"></i>
+                                        <span x-text="formattedDistance()"></span>
+                                    </span>
+                                    <template x-if="provider && provider.reviews_count > 0">
+                                        <span class="inline-flex items-center gap-1 text-amber-500 font-semibold">
+                                            <i class="fa-solid fa-star"></i>
+                                            <span x-text="Number(provider.average_rating).toFixed(1) + ' / 5.0'"></span>
+                                            <span class="text-[#666666] font-normal" x-text="'(' + provider.reviews_count + (provider.reviews_count === 1 ? ' review)' : ' reviews)')"></span>
+                                        </span>
+                                    </template>
+                                    <template x-if="provider && (!provider.reviews_count || provider.reviews_count === 0)">
+                                        <span class="text-gray-400 italic">No reviews yet</span>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button type="button"
+                                @click="closeModal()"
+                                aria-label="Close provider profile modal"
+                                class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-[#666666] hover:text-[#222222] flex items-center justify-center shrink-0 transition-colors">
+                            <i class="fa-solid fa-xmark text-sm"></i>
+                        </button>
+                    </div>
+
+                    <!-- Scrollable Modal Body -->
+                    <div class="p-6 overflow-y-auto space-y-4 flex-1">
+                        <template x-if="!loading && error">
+                            <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium" x-text="error"></div>
+                        </template>
+
+                        <template x-if="!loading && !error && provider">
+                            <div class="space-y-4">
+                                <div class="flex items-center justify-between border-b border-gray-100 pb-2">
+                                    <h4 class="text-sm font-heading font-bold text-[#222222]">Available Food Listings</h4>
+                                    <span class="text-xs text-[#666666]" x-text="listings.length + (listings.length === 1 ? ' item' : ' items')"></span>
+                                </div>
+
+                                <template x-if="listings.length === 0">
+                                    <div class="p-8 rounded-xl bg-[#F5F5F5] text-center space-y-1">
+                                        <p class="text-sm font-semibold text-[#222222]">No active food listings available</p>
+                                        <p class="text-xs text-[#666666]">This provider currently has no active surplus items listed.</p>
+                                    </div>
+                                </template>
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" x-show="listings.length > 0">
+                                    <template x-for="listing in listings" :key="listing.id">
+                                        <div class="bg-white rounded-xl border border-gray-200/80 overflow-hidden shadow-xs flex flex-col">
+                                            <div class="relative h-32 bg-gray-100 shrink-0">
+                                                <img :src="listing.image_url" :alt="listing.food_name" class="w-full h-full object-cover">
+                                                <span x-show="listing.donation_status" class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#FACC15] text-[#422006]">Donation</span>
+                                                <span x-show="!listing.donation_status" class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#2E7D32] text-white">Discounted</span>
+                                            </div>
+                                            <div class="p-3.5 space-y-2 flex-1 flex flex-col justify-between text-xs">
+                                                <div>
+                                                    <h5 class="font-bold text-[#222222] line-clamp-1" x-text="listing.food_name"></h5>
+                                                    <p class="text-[11px] text-[#666666]" x-text="listing.category"></p>
+                                                </div>
+                                                <div class="space-y-1 pt-2 border-t border-gray-100 text-[11px] text-[#666666]">
+                                                    <div class="flex items-center justify-between">
+                                                        <span class="font-bold text-sm" :class="listing.donation_status ? 'text-[#CA8A04]' : 'text-[#2E7D32]'" x-text="listing.donation_status ? 'FREE' : ('৳' + listing.price)"></span>
+                                                        <span class="px-2 py-0.5 rounded bg-[#F5F5F5] text-[#222222] font-medium" x-text="listing.quantity + ' left'"></span>
+                                                    </div>
+                                                    <div x-show="listing.expiration_time">Expires: <strong class="text-[#222222]" x-text="listing.expiration_time"></strong></div>
+                                                    <div x-show="listing.pickup_window">Pickup: <strong class="text-[#222222]" x-text="listing.pickup_window"></strong></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </template>
+    </div>
+
+    @auth
+        @if(\App\Services\FcmPushService::isWebConfigured())
+            <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+            <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js"></script>
+        @endif
+        <script>
+            (function () {
+                const AUTH_USER_ID = {{ (int) auth()->id() }};
+                const STORAGE_KEY = `leftoverlink_fcm_token_user_${AUTH_USER_ID}`;
+                const FG_DEDUP_KEY = 'leftoverlink_last_fg_push';
+                const webConfig = {{ \Illuminate\Support\Js::from(\App\Services\FcmPushService::isWebConfigured() ? \App\Services\FcmPushService::publicWebConfig() : null) }};
+                let registeredTokenHashes = {{ \Illuminate\Support\Js::from(\App\Services\FcmPushService::registeredTokenHashesForUser(auth()->user())) }};
+                let messagingInstance = null;
+
+                async function sha256Hex(value) {
+                    if (!value || !window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
+                        return null;
+                    }
+                    try {
+                        const encoded = new TextEncoder().encode(String(value).trim());
+                        const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+                        return Array.from(new Uint8Array(digest))
+                            .map((b) => b.toString(16).padStart(2, '0'))
+                            .join('');
+                    } catch (e) {
+                        return null;
+                    }
+                }
+
+                async function isTokenOwnedByCurrentUser(token) {
+                    if (!token || !Array.isArray(registeredTokenHashes) || registeredTokenHashes.length === 0) {
+                        return false;
+                    }
+                    const hash = await sha256Hex(token);
+                    if (hash) {
+                        return registeredTokenHashes.includes(hash);
+                    }
+                    return localStorage.getItem(STORAGE_KEY) === token;
+                }
+
+                function notifyFcmState(registered, devicesCount = null) {
+                    window.dispatchEvent(new CustomEvent('leftoverlink-fcm-state-changed', {
+                        detail: {
+                            registered: Boolean(registered),
+                            devicesCount: typeof devicesCount === 'number' ? devicesCount : registeredTokenHashes.length,
+                        },
+                    }));
+                }
+
+                function getMessaging() {
+                    if (!webConfig || typeof firebase === 'undefined') return null;
+                    if (!firebase.apps.length) {
+                        firebase.initializeApp({
+                            apiKey: webConfig.apiKey,
+                            authDomain: webConfig.authDomain,
+                            projectId: webConfig.projectId,
+                            storageBucket: webConfig.storageBucket,
+                            messagingSenderId: webConfig.messagingSenderId,
+                            appId: webConfig.appId,
+                        });
+                    }
+                    if (!messagingInstance && firebase.messaging.isSupported && firebase.messaging.isSupported()) {
+                        messagingInstance = firebase.messaging();
+                    } else if (!messagingInstance && typeof firebase.messaging === 'function') {
+                        try { messagingInstance = firebase.messaging(); } catch (e) { return null; }
+                    }
+                    return messagingInstance;
+                }
+
+                async function registerServiceWorker() {
+                    if (!webConfig || !('serviceWorker' in navigator)) return null;
+                    const qs = new URLSearchParams({
+                        apiKey: webConfig.apiKey,
+                        authDomain: webConfig.authDomain,
+                        projectId: webConfig.projectId,
+                        storageBucket: webConfig.storageBucket,
+                        messagingSenderId: webConfig.messagingSenderId,
+                        appId: webConfig.appId,
+                    });
+                    const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs.toString()}`);
+                    await navigator.serviceWorker.ready;
+                    return registration;
+                }
+
+                async function syncTokenToServer(token) {
+                    const res = await fetch(`{{ route('fcm.tokens.store') }}`, {
+                        method: 'POST',
+                        headers: {
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ token }),
+                    });
+                    if (!res.ok) return null;
+                    const data = await res.json();
+                    localStorage.setItem(STORAGE_KEY, token);
+                    if (data.registered_token_hash && !registeredTokenHashes.includes(data.registered_token_hash)) {
+                        registeredTokenHashes.push(data.registered_token_hash);
+                    }
+                    return data;
+                }
+
+                function shouldDisplayForegroundDesktopNotification(dedupSignature) {
+                    if (document.visibilityState !== 'visible') return false;
+                    if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+                    try {
+                        const raw = localStorage.getItem(FG_DEDUP_KEY);
+                        const now = Date.now();
+                        if (raw) {
+                            const prev = JSON.parse(raw);
+                            if (prev && prev.sig === dedupSignature && (now - Number(prev.ts || 0)) < 2500) {
+                                return false;
+                            }
+                        }
+                        localStorage.setItem(FG_DEDUP_KEY, JSON.stringify({ sig: dedupSignature, ts: now }));
+                    } catch (e) {
+                        // Continue gracefully if storage is restricted
+                    }
+                    return true;
+                }
+
+                function attachForegroundListener(messaging) {
+                    if (!messaging || messaging._leftoverLinkBound) return;
+                    messaging._leftoverLinkBound = true;
+                    messaging.onMessage((payload) => {
+                        window.dispatchEvent(new CustomEvent('leftoverlink-notification-received'));
+
+                        const notif = (payload && payload.notification) ? payload.notification : {};
+                        const data = (payload && payload.data) ? payload.data : {};
+                        const title = notif.title || data.title || 'LeftoverLink';
+                        const body = notif.body || data.body || 'You have a new update.';
+                        const actionUrl = data.action_url || '/';
+                        const tag = `ll-${data.type || 'msg'}-${data.related_id || ''}`;
+                        const dedupSignature = `${tag}|${title}|${body}`;
+
+                        if (shouldDisplayForegroundDesktopNotification(dedupSignature)) {
+                            try {
+                                const desktopNotif = new Notification(title, {
+                                    body,
+                                    tag,
+                                });
+                                desktopNotif.onclick = () => {
+                                    window.focus();
+                                    if (actionUrl) {
+                                        window.location.href = actionUrl;
+                                    }
+                                    desktopNotif.close();
+                                };
+                            } catch (e) {
+                                console.warn('Foreground desktop notification skipped:', e);
+                            }
+                        }
+                    });
+                }
+
+                async function syncExistingRegistration() {
+                    if (!webConfig || !('Notification' in window) || !('serviceWorker' in navigator)) {
+                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                    }
+
+                    if (registeredTokenHashes.length === 0) {
+                        localStorage.removeItem(STORAGE_KEY);
+                        notifyFcmState(false, 0);
+                        return { registered: false, devicesCount: 0 };
+                    }
+
+                    if (Notification.permission !== 'granted') {
+                        notifyFcmState(false, registeredTokenHashes.length);
+                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                    }
+
+                    try {
+                        const messaging = getMessaging();
+                        const registration = await registerServiceWorker();
+                        if (!messaging || !registration) {
+                            return { registered: Boolean(localStorage.getItem(STORAGE_KEY)), devicesCount: registeredTokenHashes.length };
+                        }
+
+                        const tokenOptions = { serviceWorkerRegistration: registration };
+                        if (webConfig.vapidKey) tokenOptions.vapidKey = webConfig.vapidKey;
+                        const currentToken = await messaging.getToken(tokenOptions);
+
+                        if (!currentToken) {
+                            return { registered: false, devicesCount: registeredTokenHashes.length };
+                        }
+
+                        const owned = await isTokenOwnedByCurrentUser(currentToken);
+                        if (owned) {
+                            localStorage.setItem(STORAGE_KEY, currentToken);
+                            attachForegroundListener(messaging);
+                            notifyFcmState(true, registeredTokenHashes.length);
+                            return { registered: true, devicesCount: registeredTokenHashes.length };
+                        }
+
+                        // Only refresh if this SAME user previously registered this browser token and FCM rotated it
+                        const previousStoredToken = localStorage.getItem(STORAGE_KEY);
+                        if (previousStoredToken && previousStoredToken !== currentToken && await isTokenOwnedByCurrentUser(previousStoredToken)) {
+                            const updated = await syncTokenToServer(currentToken);
+                            if (updated) {
+                                attachForegroundListener(messaging);
+                                const count = updated.active_devices_count ?? registeredTokenHashes.length;
+                                notifyFcmState(true, count);
+                                return { registered: true, devicesCount: count };
+                            }
+                        }
+
+                        // Browser token is not registered to this authenticated user; never reassign another user's token automatically
+                        localStorage.removeItem(STORAGE_KEY);
+                        notifyFcmState(false, registeredTokenHashes.length);
+                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                    } catch (e) {
+                        console.warn('Silent FCM token sync skipped:', e);
+                        return { registered: Boolean(localStorage.getItem(STORAGE_KEY)) && registeredTokenHashes.length > 0, devicesCount: registeredTokenHashes.length };
+                    }
+                }
+
+                window.leftoverLinkFcm = {
+                    hasSyncedDeviceToken() {
+                        return Boolean(localStorage.getItem(STORAGE_KEY)) && Array.isArray(registeredTokenHashes) && registeredTokenHashes.length > 0;
+                    },
+                    syncExistingRegistration,
+                    async enable() {
+                        if (!webConfig) {
+                            return { ok: false, message: 'Firebase web configuration is missing.' };
+                        }
+                        if (!webConfig.vapidKey) {
+                            return { ok: false, message: 'Firebase Web Push VAPID public key (FIREBASE_WEB_VAPID_KEY) is not configured in .env.' };
+                        }
+                        if (!('Notification' in window) || !('serviceWorker' in navigator)) {
+                            return { ok: false, message: 'Browser push notifications are not supported.' };
+                        }
+                        const permission = (Notification.permission === 'granted')
+                            ? 'granted'
+                            : await Notification.requestPermission();
+                        if (permission !== 'granted') {
+                            return { ok: false, message: 'Browser notification permission was not granted.' };
+                        }
+                        const messaging = getMessaging();
+                        const registration = await registerServiceWorker();
+                        if (!messaging || !registration) {
+                            return { ok: false, message: 'Unable to initialize Firebase Messaging service worker.' };
+                        }
+                        attachForegroundListener(messaging);
+                        const tokenOptions = { serviceWorkerRegistration: registration };
+                        if (webConfig.vapidKey) {
+                            tokenOptions.vapidKey = webConfig.vapidKey;
+                        }
+                        const token = await messaging.getToken(tokenOptions);
+                        if (!token) {
+                            return { ok: false, message: 'Failed to obtain FCM registration token.' };
+                        }
+                        const saved = await syncTokenToServer(token);
+                        if (!saved) {
+                            return { ok: false, message: 'Failed to save browser notification token on the server.' };
+                        }
+                        const count = saved.active_devices_count ?? registeredTokenHashes.length;
+                        notifyFcmState(true, count);
+                        return {
+                            ok: true,
+                            activeDevicesCount: count,
+                        };
+                    },
+                    async disable() {
+                        let existingToken = localStorage.getItem(STORAGE_KEY);
+                        if (!existingToken && webConfig && ('Notification' in window) && Notification.permission === 'granted') {
+                            try {
+                                const messaging = getMessaging();
+                                const registration = await registerServiceWorker();
+                                if (messaging && registration) {
+                                    const tokenOptions = { serviceWorkerRegistration: registration };
+                                    if (webConfig.vapidKey) tokenOptions.vapidKey = webConfig.vapidKey;
+                                    const currentToken = await messaging.getToken(tokenOptions);
+                                    if (currentToken && await isTokenOwnedByCurrentUser(currentToken)) {
+                                        existingToken = currentToken;
+                                    }
+                                }
+                            } catch (e) {
+                                // Ignore lookup fallback error
+                            }
+                        }
+                        if (!existingToken) {
+                            localStorage.removeItem(STORAGE_KEY);
+                            notifyFcmState(false, registeredTokenHashes.length);
+                            return { ok: true, active_devices_count: registeredTokenHashes.length };
+                        }
+                        const existingHash = await sha256Hex(existingToken);
+                        const res = await fetch(`{{ route('fcm.tokens.destroy') }}`, {
+                            method: 'DELETE',
+                            headers: {
+                                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                                'Accept': 'application/json',
+                                'Content-Type': 'application/json',
+                            },
+                            body: JSON.stringify({ token: existingToken }),
+                        });
+                        localStorage.removeItem(STORAGE_KEY);
+                        if (existingHash) {
+                            registeredTokenHashes = registeredTokenHashes.filter((h) => h !== existingHash);
+                        }
+                        const data = res.ok ? await res.json() : { ok: false };
+                        const count = typeof data.active_devices_count === 'number' ? data.active_devices_count : registeredTokenHashes.length;
+                        notifyFcmState(false, count);
+                        return data;
+                    },
+                };
+
+                document.addEventListener('DOMContentLoaded', async () => {
+                    await syncExistingRegistration();
+                });
+            })();
+        </script>
+    @endauth
 
 </body>
 </html>

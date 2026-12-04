@@ -28,7 +28,7 @@
                 </div>
 
                 <button type="button" @click="mapOpen = !mapOpen; if(mapOpen) initMap();" class="h-9 px-4 bg-[#2E7D32] hover:bg-[#256928] text-white text-xs font-semibold rounded-full shadow-xs transition-all flex items-center justify-center gap-1.5 shrink-0 whitespace-nowrap">
-                    <i class="fa-solid" :class="mapOpen ? 'fa-eye-slash' : 'fa-map'"></i>
+                    <i class="fa-solid fa-map" :class="mapOpen ? 'fa-eye-slash' : 'fa-map'"></i>
                     <span x-text="mapOpen ? 'Hide Pickup Map' : 'Food Provider Map'">Food Provider Map</span>
                 </button>
             </div>
@@ -43,6 +43,7 @@
     <script>
         window.marketplaceCurrentUser = @json($currentUser ?? null);
         window.marketplaceProviders = @json($providerLocations ?? []);
+        window.__initialMarketplaceState = @json($initialMarketplaceState ?? null);
 
         function haversineDistance(lat1, lon1, lat2, lon2) {
             const R = 6371; // Earth's radius in kilometers
@@ -173,193 +174,14 @@
                 }
             };
         }
-
-        window.openProviderProfileModal = function (providerId, distanceKm) {
-            window.dispatchEvent(new CustomEvent('open-provider-profile', {
-                detail: { providerId: providerId, distanceKm: distanceKm }
-            }));
-        };
-
-        function providerProfileModalComponent() {
-            return {
-                modalOpen: false,
-                loading: false,
-                error: '',
-                provider: null,
-                listings: [],
-                markerDistanceKm: null,
-                async openModal(detail) {
-                    if (!detail || !detail.providerId) return;
-                    this.modalOpen = true;
-                    this.loading = true;
-                    this.error = '';
-                    this.provider = null;
-                    this.listings = [];
-                    this.markerDistanceKm = (detail.distanceKm !== null && detail.distanceKm !== undefined && Number.isFinite(Number(detail.distanceKm)))
-                        ? Number(detail.distanceKm)
-                        : null;
-
-                    try {
-                        const params = new URLSearchParams();
-                        const currentUser = window.marketplaceCurrentUser;
-                        if (currentUser && currentUser.latitude && currentUser.longitude) {
-                            params.append('user_lat', currentUser.latitude);
-                            params.append('user_lng', currentUser.longitude);
-                        }
-                        const query = params.toString();
-                        const res = await fetch('/marketplace/api/providers/' + Number(detail.providerId) + (query ? '?' + query : ''), {
-                            headers: { 'Accept': 'application/json' }
-                        });
-                        if (!res.ok) {
-                            throw new Error('Unable to load food provider profile.');
-                        }
-                        const data = await res.json();
-                        this.provider = data.provider || null;
-                        this.listings = data.listings || [];
-                    } catch (e) {
-                        this.error = e.message || 'Could not load food provider details.';
-                    } finally {
-                        this.loading = false;
-                    }
-                },
-                closeModal() {
-                    this.modalOpen = false;
-                    this.loading = false;
-                    this.error = '';
-                },
-                formattedDistance() {
-                    if (this.markerDistanceKm !== null) {
-                        return this.markerDistanceKm.toFixed(1) + ' km away';
-                    }
-                    if (this.provider && this.provider.distance_km !== null && this.provider.distance_km !== undefined) {
-                        return Number(this.provider.distance_km).toFixed(1) + ' km away';
-                    }
-                    return 'Distance unavailable';
-                }
-            };
-        }
     </script>
 
-    <!-- Food Provider Profile Modal (Triggered from Map Marker Popup) -->
-    <div x-data="providerProfileModalComponent()"
-         @open-provider-profile.window="openModal($event.detail)"
-         @keydown.escape.window="if (modalOpen) closeModal()">
-        <template x-teleport="body">
-            <div x-show="modalOpen"
-                 x-cloak
-                 @click.self="closeModal()"
-                 class="fixed inset-0 z-[9999] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-                <div @click.stop class="bg-white w-full max-w-2xl max-h-[85vh] rounded-2xl shadow-2xl border border-gray-100 flex flex-col overflow-hidden text-left">
-
-                    <!-- Modal Header with Close Button -->
-                    <div class="px-6 py-4 border-b border-gray-100 flex items-start justify-between gap-4 shrink-0 bg-white">
-                        <div class="flex items-center gap-3.5 min-w-0">
-                            <div class="w-12 h-12 rounded-full bg-[#2E7D32]/10 text-[#2E7D32] flex items-center justify-center font-bold text-lg overflow-hidden shrink-0">
-                                <template x-if="provider && provider.profile_photo_url">
-                                    <img :src="provider.profile_photo_url" :alt="provider.name" class="w-full h-full object-cover">
-                                </template>
-                                <template x-if="!provider || !provider.profile_photo_url">
-                                    <span x-text="provider && provider.name ? provider.name.charAt(0).toUpperCase() : 'P'"></span>
-                                </template>
-                            </div>
-                            <div class="min-w-0">
-                                <h3 class="text-lg font-heading font-bold text-[#222222] truncate" x-text="provider ? provider.name : 'Food Provider Profile'"></h3>
-                                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#666666] mt-0.5">
-                                    <template x-if="provider && provider.address">
-                                        <span class="inline-flex items-center gap-1"><i class="fa-solid fa-location-dot text-[#2E7D32]"></i> <span x-text="provider.address"></span></span>
-                                    </template>
-                                    <span class="inline-flex items-center gap-1 text-[#2E7D32] font-medium">
-                                        <i class="fa-solid fa-location-arrow"></i>
-                                        <span x-text="formattedDistance()"></span>
-                                    </span>
-                                    <template x-if="provider && provider.reviews_count > 0">
-                                        <span class="inline-flex items-center gap-1 text-amber-500 font-semibold">
-                                            <i class="fa-solid fa-star"></i>
-                                            <span x-text="Number(provider.average_rating).toFixed(1) + ' / 5.0'"></span>
-                                            <span class="text-[#666666] font-normal" x-text="'(' + provider.reviews_count + (provider.reviews_count === 1 ? ' review)' : ' reviews)')"></span>
-                                        </span>
-                                    </template>
-                                    <template x-if="provider && (!provider.reviews_count || provider.reviews_count === 0)">
-                                        <span class="text-gray-400 italic">No reviews yet</span>
-                                    </template>
-                                </div>
-                            </div>
-                        </div>
-
-                        <button type="button"
-                                @click="closeModal()"
-                                aria-label="Close provider profile modal"
-                                class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-[#666666] hover:text-[#222222] flex items-center justify-center shrink-0 transition-colors">
-                            <i class="fa-solid fa-xmark text-sm"></i>
-                        </button>
-                    </div>
-
-                    <!-- Scrollable Modal Body -->
-                    <div class="p-6 overflow-y-auto space-y-4 flex-1">
-                        <template x-if="loading">
-                            <div class="py-10 text-center space-y-2 text-xs text-[#666666]">
-                                <i class="fa-solid fa-circle-notch fa-spin text-2xl text-[#2E7D32]"></i>
-                                <p>Loading provider profile and food listings...</p>
-                            </div>
-                        </template>
-
-                        <template x-if="!loading && error">
-                            <div class="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium" x-text="error"></div>
-                        </template>
-
-                        <template x-if="!loading && !error && provider">
-                            <div class="space-y-4">
-                                <div class="flex items-center justify-between border-b border-gray-100 pb-2">
-                                    <h4 class="text-sm font-heading font-bold text-[#222222]">Available Food Listings</h4>
-                                    <span class="text-xs text-[#666666]" x-text="listings.length + (listings.length === 1 ? ' item' : ' items')"></span>
-                                </div>
-
-                                <template x-if="listings.length === 0">
-                                    <div class="p-8 rounded-xl bg-[#F5F5F5] text-center space-y-1">
-                                        <p class="text-sm font-semibold text-[#222222]">No active food listings available</p>
-                                        <p class="text-xs text-[#666666]">This provider currently has no active surplus items listed.</p>
-                                    </div>
-                                </template>
-
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" x-show="listings.length > 0">
-                                    <template x-for="listing in listings" :key="listing.id">
-                                        <div class="bg-white rounded-xl border border-gray-200/80 overflow-hidden shadow-xs flex flex-col">
-                                            <div class="relative h-32 bg-gray-100 shrink-0">
-                                                <img :src="listing.image_url" :alt="listing.food_name" class="w-full h-full object-cover">
-                                                <span x-show="listing.donation_status" class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#F59E0B] text-white">Donation</span>
-                                                <span x-show="!listing.donation_status" class="absolute top-2 left-2 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-[#2E7D32] text-white">Discounted</span>
-                                            </div>
-                                            <div class="p-3.5 space-y-2 flex-1 flex flex-col justify-between text-xs">
-                                                <div>
-                                                    <h5 class="font-bold text-[#222222] line-clamp-1" x-text="listing.food_name"></h5>
-                                                    <p class="text-[11px] text-[#666666]" x-text="listing.category"></p>
-                                                </div>
-                                                <div class="space-y-1 pt-2 border-t border-gray-100 text-[11px] text-[#666666]">
-                                                    <div class="flex items-center justify-between">
-                                                        <span class="font-bold text-sm" :class="listing.donation_status ? 'text-[#F59E0B]' : 'text-[#2E7D32]'" x-text="listing.donation_status ? 'FREE' : ('৳' + listing.price)"></span>
-                                                        <span class="px-2 py-0.5 rounded bg-[#F5F5F5] text-[#222222] font-medium" x-text="listing.quantity + ' left'"></span>
-                                                    </div>
-                                                    <div x-show="listing.expiration_time">Expires: <strong class="text-[#222222]" x-text="listing.expiration_time"></strong></div>
-                                                    <div x-show="listing.pickup_window">Pickup: <strong class="text-[#222222]" x-text="listing.pickup_window"></strong></div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </template>
-                                </div>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-            </div>
-        </template>
-    </div>
-
     <!-- Filter Drawer Panel (Toggled via Topbar Filter Button) -->
-    <div x-show="$store.marketplace.showFilterDrawer" x-cloak class="bg-white rounded-xl shadow-xs border border-gray-100 p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+    <div x-show="$store.marketplace.showFilterDrawer" x-cloak class="bg-white rounded-xl shadow-xs border border-gray-100 px-4 py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
         <!-- Category Filter -->
         <div>
-            <label class="block font-semibold text-[#222222] mb-1">Category</label>
-            <select x-model="$store.marketplace.filters.category" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
+            <label class="block text-[11px] font-semibold text-[#222222] mb-0.5">Category</label>
+            <select x-model="$store.marketplace.filters.category" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-1.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
                 <option value="all">All Categories</option>
                 @foreach($categories as $cat)
                     <option value="{{ $cat }}">{{ $cat }}</option>
@@ -369,13 +191,13 @@
 
         <!-- Listing Type Filter -->
         <div>
-            <label class="block font-semibold text-[#222222] mb-1">Listing Type</label>
+            <label class="block text-[11px] font-semibold text-[#222222] mb-0.5">Listing Type</label>
             @if(isset($isDonationPage) && $isDonationPage)
-                <select disabled class="w-full px-3 py-2.5 bg-gray-100 border border-gray-200 rounded-xl text-gray-500 font-semibold cursor-not-allowed">
+                <select disabled class="w-full px-3 py-1.5 bg-gray-100 border border-gray-200 rounded-xl text-gray-500 font-semibold cursor-not-allowed">
                     <option value="donated" selected>Free Community Donations Only</option>
                 </select>
             @else
-                <select x-model="$store.marketplace.filters.type" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
+                <select x-model="$store.marketplace.filters.type" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-1.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
                     <option value="all">All Types</option>
                     <option value="discounted">Discounted Sale</option>
                     <option value="donated">Free Donation</option>
@@ -385,8 +207,8 @@
 
         <!-- Provider Filter -->
         <div>
-            <label class="block font-semibold text-[#222222] mb-1">Food Provider</label>
-            <select x-model="$store.marketplace.filters.provider_id" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
+            <label class="block text-[11px] font-semibold text-[#222222] mb-0.5">Food Provider</label>
+            <select x-model="$store.marketplace.filters.provider_id" @change="$store.marketplace.fetchFilteredFoods()" class="w-full px-3 py-1.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
                 <option value="all">All Food Providers</option>
                 @foreach($providers as $p)
                     <option value="{{ $p->id }}">{{ $p->name }}</option>
@@ -396,16 +218,16 @@
 
         <!-- Price Range -->
         <div>
-            <label class="block font-semibold text-[#222222] mb-1">Price Range (৳)</label>
+            <label class="block text-[11px] font-semibold text-[#222222] mb-0.5">Price Range (৳)</label>
             <div class="grid grid-cols-2 gap-2">
-                <input type="number" x-model="$store.marketplace.filters.min_price" @input.debounce.400ms="$store.marketplace.fetchFilteredFoods()" placeholder="Min ৳" class="px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
-                <input type="number" x-model="$store.marketplace.filters.max_price" @input.debounce.400ms="$store.marketplace.fetchFilteredFoods()" placeholder="Max ৳" class="px-3 py-2.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
+                <input type="number" x-model="$store.marketplace.filters.min_price" @input.debounce.400ms="$store.marketplace.fetchFilteredFoods()" placeholder="Min ৳" class="px-3 py-1.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
+                <input type="number" x-model="$store.marketplace.filters.max_price" @input.debounce.400ms="$store.marketplace.fetchFilteredFoods()" placeholder="Max ৳" class="px-3 py-1.5 bg-[#F5F5F5] border border-gray-200 rounded-xl text-[#222222]">
             </div>
         </div>
 
         <!-- Reset Button -->
-        <div class="sm:col-span-2 lg:col-span-4 flex items-center justify-end gap-3 pt-1">
-            <button @click="$store.marketplace.resetFilters()" class="px-5 py-2 bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-medium rounded-full text-xs transition-colors">
+        <div class="sm:col-span-2 lg:col-span-4 flex items-center justify-end gap-2">
+            <button @click="$store.marketplace.resetFilters()" class="px-4 py-1.5 bg-[#F5F5F5] hover:bg-gray-200 text-[#222222] font-medium rounded-full text-xs transition-colors">
                 Reset All Filters
             </button>
         </div>
@@ -436,11 +258,11 @@
                     
                     <!-- Food Image Banner -->
                     <div class="relative h-48 bg-gray-100 overflow-hidden shrink-0">
-                        <img :src="item.image_url" :alt="item.food_name" class="w-full h-full object-cover rounded-t-xl group-hover:scale-105 transition-transform duration-500">
+                        <img :src="item.image_url" :alt="item.food_name" decoding="async" class="w-full h-full object-cover rounded-t-xl group-hover:scale-105 transition-transform duration-500">
 
                         <!-- Badges -->
                         <div class="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                            <span x-show="item.donation_status" class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#F59E0B] text-white shadow-xs">
+                            <span x-show="item.donation_status" class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#FACC15] text-[#422006] shadow-xs">
                                 <i class="fa-solid fa-hand-holding-heart mr-1"></i> Donation
                             </span>
                             <span x-show="!item.donation_status" class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#2E7D32] text-white shadow-xs">
@@ -471,15 +293,22 @@
                     <div class="p-5 flex-1 flex flex-col justify-between space-y-4">
                         
                         <div class="space-y-1.5">
-                            <!-- Food Title -->
-                            <h3 class="font-heading font-bold text-base text-[#222222] line-clamp-1 group-hover:text-[#2E7D32] transition-colors" x-text="item.food_name"></h3>
+                            <!-- Clickable Food Title (Opens Food Details Modal) -->
+                            <h3 class="font-heading font-bold text-base text-[#222222] leading-snug">
+                                <button type="button"
+                                        @click.stop.prevent="$store.marketplace.openFoodDetailModal(item)"
+                                        class="text-left w-full line-clamp-1 group-hover:text-[#2E7D32] hover:!text-[#D97706] hover:underline decoration-[#D97706]/60 underline-offset-2 transition-colors duration-200 cursor-pointer focus:outline-none"
+                                        x-text="item.food_name"></button>
+                            </h3>
 
-                            <!-- Provider Name & Rating -->
+                            <!-- Clickable Provider Name & Rating -->
                             <div class="flex items-center justify-between text-xs text-[#666666]">
-                                <span class="flex items-center gap-1.5 truncate max-w-[170px]">
-                                    <i class="fa-solid fa-store text-[#2E7D32]"></i>
-                                    <span class="truncate font-medium text-[#222222]" x-text="item.provider_name"></span>
-                                </span>
+                                <button type="button"
+                                        @click.stop.prevent="window.openProviderProfileModal(item.provider_id || item.user_id, item.distance_km ?? null)"
+                                        class="group/provider flex items-center gap-1.5 truncate max-w-[170px] text-left hover:text-[#D97706] hover:underline decoration-[#D97706]/60 underline-offset-2 transition-colors duration-200 cursor-pointer focus:outline-none">
+                                    <i class="fa-solid fa-store text-[#2E7D32] shrink-0"></i>
+                                    <span class="truncate font-medium text-[#222222] group-hover/provider:text-[#D97706] transition-colors duration-200" x-text="item.provider_name"></span>
+                                </button>
 
                                 <!-- Dynamic Rating -->
                                 <template x-if="item.reviews_count > 0">
@@ -500,7 +329,7 @@
                             <div class="flex items-center justify-between">
                                 <span class="text-base font-heading font-bold text-[#2E7D32]">
                                     <span x-show="!item.donation_status">৳<span x-text="item.price"></span></span>
-                                    <span x-show="item.donation_status" class="text-[#F59E0B]">FREE</span>
+                                    <span x-show="item.donation_status" class="text-[#CA8A04]">FREE</span>
                                 </span>
                                 <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-[#F5F5F5] text-[#222222]" x-text="item.quantity + ' items left'"></span>
                             </div>
@@ -513,6 +342,16 @@
                             <div class="flex items-center gap-1.5 text-[11px]">
                                 <i class="fa-solid fa-calendar-day text-[#666666]"></i>
                                 <span class="truncate">Pickup: <strong class="text-[#222222] font-medium" x-text="item.pickup_window"></strong></span>
+                            </div>
+
+                            <div class="flex items-center gap-1.5 text-[11px]">
+                                <i class="fa-solid fa-location-dot text-[#2E7D32] shrink-0"></i>
+                                <template x-if="item.provider_address">
+                                    <span class="truncate" :title="item.provider_address">Location: <strong class="text-[#222222] font-medium" x-text="item.provider_address"></strong></span>
+                                </template>
+                                <template x-if="!item.provider_address">
+                                    <span class="truncate text-gray-400 italic">Location unavailable</span>
+                                </template>
                             </div>
                         </div>
 
@@ -587,9 +426,13 @@
                 <x-food-card :item="[
                     'id' => $food->id,
                     'user_id' => $food->user_id,
+                    'provider_id' => $food->user_id,
                     'food_name' => $food->food_name,
+                    'description' => $food->description,
                     'category' => $food->category,
                     'quantity' => $food->quantity,
+                    'approximate_weight' => $food->approximate_weight,
+                    'formatted_weight' => $food->formatted_approximate_weight,
                     'price' => $food->price,
                     'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : 'N/A',
                     'expiration_time_raw' => $food->expiration_time,
@@ -599,8 +442,10 @@
                     'donation_status' => $food->donation_status,
                     'image_url' => $food->image_url,
                     'provider_name' => $food->user ? $food->user->name : 'Food Provider',
+                    'provider_address' => $food->user ? $food->user->address : null,
                     'average_rating' => $food->average_rating,
                     'reviews_count' => $food->reviews_count,
+                    'is_favorited' => isset($userFavoriteIds) ? in_array($food->id, $userFavoriteIds) : false,
                 ]" />
             @empty
                 <div class="col-span-3 bg-white rounded-xl border border-gray-100 p-12 text-center space-y-4">

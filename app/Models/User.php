@@ -74,6 +74,11 @@ class User extends Authenticatable
         return $this->hasManyThrough(Review::class, Food::class, 'user_id', 'food_id', 'id', 'id');
     }
 
+    public function fcmTokens()
+    {
+        return $this->hasMany(FcmToken::class);
+    }
+
     public function getAverageRatingAttribute()
     {
         $avg = $this->reviewsReceived()->avg('rating');

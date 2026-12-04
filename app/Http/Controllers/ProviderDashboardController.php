@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Food;
+use App\Services\ActivityLogger;
 use App\Services\CloudinaryService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -131,7 +132,18 @@ class ProviderDashboardController extends Controller
             $validated['price'] = 0;
         }
 
-        Food::create($validated);
+        $food = Food::create($validated);
+
+        ActivityLogger::log(
+            actor: auth()->user(),
+            logName: 'food',
+            event: 'food.created',
+            description: "Created food listing: {$food->food_name}",
+            subject: $food,
+            attributes: $food->only(['food_name', 'category', 'quantity', 'approximate_weight', 'price', 'donation_status', 'pickup_window']),
+            subjectTitle: $food->food_name,
+            subjectTypeLabel: 'Food Listing'
+        );
 
         return redirect()->route('provider.dashboard')
             ->with('success', 'Food listing published successfully!');
@@ -197,7 +209,31 @@ class ProviderDashboardController extends Controller
             $validated['price'] = 0;
         }
 
+        $oldSnapshot = $food->only(['food_name', 'description', 'category', 'quantity', 'approximate_weight', 'price', 'donation_status', 'pickup_window']);
+
         $food->update($validated);
+
+        $newSnapshot = $food->only(['food_name', 'description', 'category', 'quantity', 'approximate_weight', 'price', 'donation_status', 'pickup_window']);
+        $changedOld = [];
+        $changedNew = [];
+        foreach ($newSnapshot as $key => $value) {
+            if (($oldSnapshot[$key] ?? null) != $value) {
+                $changedOld[$key] = $oldSnapshot[$key] ?? null;
+                $changedNew[$key] = $value;
+            }
+        }
+
+        ActivityLogger::log(
+            actor: auth()->user(),
+            logName: 'food',
+            event: 'food.updated',
+            description: "Updated food listing: {$food->food_name}",
+            subject: $food,
+            old: $changedOld,
+            attributes: $changedNew,
+            subjectTitle: $food->food_name,
+            subjectTypeLabel: 'Food Listing'
+        );
 
         return redirect()->route('provider.dashboard')
             ->with('success', 'Food listing updated successfully!');
@@ -220,7 +256,21 @@ class ProviderDashboardController extends Controller
             }
         }
 
+        $deletedFood = clone $food;
+        $deletedAttrs = $food->only(['food_name', 'category', 'quantity', 'approximate_weight', 'price', 'donation_status']);
+
         $food->delete();
+
+        ActivityLogger::log(
+            actor: auth()->user(),
+            logName: 'food',
+            event: 'food.deleted',
+            description: "Deleted food listing: {$deletedFood->food_name}",
+            subject: $deletedFood,
+            old: $deletedAttrs,
+            subjectTitle: $deletedFood->food_name,
+            subjectTypeLabel: 'Food Listing'
+        );
 
         return redirect()->route('provider.dashboard')
             ->with('success', 'Food listing deleted successfully.');

@@ -5,7 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\Food;
 use App\Models\FoodRequest;
 use App\Models\Reservation;
-use App\Services\TwilioSmsService;
+use App\Services\ActivityLogger;
+use App\Services\AppNotificationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -109,13 +110,35 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage, $errorStatus);
         }
 
-        // Send SMS notification for reservation submission
-        try {
-            if ($reservation) {
-                app(TwilioSmsService::class)->sendReservationConfirmation($reservation->load(['user', 'food']));
-            }
-        } catch (\Exception $e) {
-            // SMS failure should never block the reservation flow
+        if ($reservation) {
+            $reservation->load(['user', 'food.user']);
+            $foodName = $reservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.created',
+                description: "Reserved {$reservation->quantity}x {$foodName}",
+                subject: $reservation,
+                attributes: [
+                    'food_id' => $reservation->food_id,
+                    'food_name' => $foodName,
+                    'quantity' => $reservation->quantity,
+                    'status' => $reservation->status,
+                ],
+                subjectTitle: "#{$reservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $reservation->food?->user,
+                type: 'reservation.created',
+                title: 'New Reservation Request',
+                message: "{$user->name} reserved {$reservation->quantity}x {$foodName}.",
+                relatedType: 'Reservation',
+                relatedId: $reservation->id,
+                actionUrl: route('provider.reservations')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -183,10 +206,44 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage, $errorStatus);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendReservationCancellation($reservation->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food.user']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+            $isProviderAction = $isOwnerProvider && !$isOwnerConsumer;
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: $isProviderAction ? 'reservation.cancelled_by_provider' : 'reservation.cancelled',
+                description: ($isProviderAction ? 'Provider cancelled reservation' : 'Cancelled reservation') . " for {$foodName}",
+                subject: $freshReservation,
+                old: ['status' => 'active'],
+                attributes: ['status' => Reservation::STATUS_CANCELLED, 'quantity' => $freshReservation->quantity],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            if ($isProviderAction) {
+                app(AppNotificationService::class)->dispatch(
+                    recipient: $freshReservation->user,
+                    type: 'reservation.cancelled',
+                    title: 'Reservation Cancelled by Provider',
+                    message: "Your reservation for {$freshReservation->quantity}x {$foodName} was cancelled by the provider.",
+                    relatedType: 'Reservation',
+                    relatedId: $freshReservation->id,
+                    actionUrl: route('reservations.history_dashboard')
+                );
+            } else {
+                app(AppNotificationService::class)->dispatch(
+                    recipient: $freshReservation->food?->user,
+                    type: 'reservation.cancelled',
+                    title: 'Reservation Cancelled',
+                    message: "{$user->name} cancelled their reservation for {$freshReservation->quantity}x {$foodName}.",
+                    relatedType: 'Reservation',
+                    relatedId: $freshReservation->id,
+                    actionUrl: route('provider.reservations')
+                );
+            }
         }
 
         if ($request->wantsJson()) {
@@ -242,10 +299,31 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendReservationApproved($reservation->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.approved',
+                description: "Approved reservation #{$freshReservation->id} for {$foodName}",
+                subject: $freshReservation,
+                old: ['status' => Reservation::STATUS_PENDING_APPROVAL],
+                attributes: ['status' => Reservation::STATUS_APPROVED, 'quantity' => $freshReservation->quantity],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->user,
+                type: 'reservation.approved',
+                title: 'Reservation Approved',
+                message: "Your reservation for {$freshReservation->quantity}x {$foodName} has been approved.",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('reservations.history_dashboard')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -298,10 +376,31 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendReservationCancellation($reservation->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.rejected',
+                description: "Rejected reservation #{$freshReservation->id} for {$foodName}",
+                subject: $freshReservation,
+                old: ['status' => Reservation::STATUS_PENDING_APPROVAL],
+                attributes: ['status' => Reservation::STATUS_REJECTED, 'quantity' => $freshReservation->quantity],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->user,
+                type: 'reservation.rejected',
+                title: 'Reservation Rejected',
+                message: "Your reservation for {$freshReservation->quantity}x {$foodName} was rejected.",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('reservations.history_dashboard')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -344,6 +443,33 @@ class ReservationController extends Controller
 
         if ($errorMessage) {
             return $this->errorResponse($request, $errorMessage);
+        }
+
+        $freshReservation = $reservation->fresh()?->load(['user', 'food']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.ready_for_pickup',
+                description: "Marked reservation #{$freshReservation->id} ({$foodName}) ready for pickup",
+                subject: $freshReservation,
+                old: ['status' => Reservation::STATUS_APPROVED],
+                attributes: ['status' => Reservation::STATUS_READY_FOR_PICKUP],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->user,
+                type: 'reservation.ready_for_pickup',
+                title: 'Ready for Pickup',
+                message: "Your {$foodName} order is ready for pickup!",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('reservations.history_dashboard')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -396,10 +522,30 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendPickupCompleted($reservation->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.completed',
+                description: "Completed pickup for reservation #{$freshReservation->id} ({$foodName})",
+                subject: $freshReservation,
+                attributes: ['status' => Reservation::STATUS_COMPLETED, 'quantity' => $freshReservation->quantity],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->user,
+                type: 'reservation.completed',
+                title: 'Reservation Completed',
+                message: "Your pickup of {$freshReservation->quantity}x {$foodName} has been confirmed completed.",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('reservations.history_dashboard')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -471,10 +617,38 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendScheduleAdjusted($reservation->fresh()->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.schedule_adjusted',
+                description: "Proposed new meetup schedule for reservation #{$freshReservation->id} ({$foodName})",
+                subject: $freshReservation,
+                old: [
+                    'pickup_date' => $freshReservation->preferred_pickup_date?->format('Y-m-d'),
+                    'pickup_time' => $freshReservation->preferred_pickup_time,
+                ],
+                attributes: [
+                    'status' => Reservation::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+                    'proposed_pickup_date' => $validated['adjusted_pickup_date'],
+                    'proposed_pickup_time' => $validated['adjusted_pickup_time'],
+                ],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->user,
+                type: 'reservation.schedule_adjusted',
+                title: 'New Meetup Time Proposed',
+                message: "Provider proposed a new meetup time for {$foodName} ({$validated['adjusted_pickup_date']} at {$validated['adjusted_pickup_time']}).",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('reservations.history_dashboard')
+            );
         }
 
         if ($request->wantsJson()) {
@@ -531,10 +705,35 @@ class ReservationController extends Controller
             return $this->errorResponse($request, $errorMessage);
         }
 
-        try {
-            app(TwilioSmsService::class)->sendScheduleAcceptedToProvider($reservation->fresh()->load(['user', 'food.user']));
-        } catch (\Exception $e) {
-            // Non-blocking
+        $freshReservation = $reservation->fresh()?->load(['user', 'food.user']);
+        if ($freshReservation) {
+            $foodName = $freshReservation->food?->food_name ?? 'Food Listing';
+
+            ActivityLogger::log(
+                actor: $user,
+                logName: 'reservation',
+                event: 'reservation.schedule_accepted',
+                description: "Accepted proposed meetup time for reservation #{$freshReservation->id} ({$foodName})",
+                subject: $freshReservation,
+                old: ['status' => Reservation::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL],
+                attributes: [
+                    'status' => Reservation::STATUS_APPROVED,
+                    'approved_pickup_date' => $freshReservation->approved_pickup_date?->format('Y-m-d'),
+                    'approved_pickup_time' => $freshReservation->approved_pickup_time,
+                ],
+                subjectTitle: "#{$freshReservation->id} — {$foodName}",
+                subjectTypeLabel: 'Reservation'
+            );
+
+            app(AppNotificationService::class)->dispatch(
+                recipient: $freshReservation->food?->user,
+                type: 'reservation.schedule_accepted',
+                title: 'Meetup Schedule Accepted',
+                message: "{$user->name} accepted the proposed meetup time for {$foodName}.",
+                relatedType: 'Reservation',
+                relatedId: $freshReservation->id,
+                actionUrl: route('provider.reservations')
+            );
         }
 
         if ($request->wantsJson()) {

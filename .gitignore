@@ -18,7 +18,10 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/app/firebase-credentials.json
+/*firebase-adminsdk*.json
 /vendor
 Homestead.json
 Homestead.yaml
 Thumbs.db
+public/firebase-messaging-sw.js

@@ -6,7 +6,6 @@ use App\Models\Food;
 use App\Models\Payment;
 use App\Models\Reservation;
 use App\Services\SSLCommerzService;
-use App\Services\TwilioSmsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -510,14 +509,6 @@ class PaymentController extends Controller
 
     private function notifyAndRedirectSuccess(Payment $payment, ?Reservation $reservation)
     {
-        try {
-            if ($reservation) {
-                app(TwilioSmsService::class)->sendReservationConfirmation($reservation->load(['user', 'food']));
-            }
-        } catch (\Exception $e) {
-            // SMS failure non-blocking
-        }
-
         $label = $payment->payment_method === 'SSLCommerz-Mock'
             ? '⚠️ Simulated Mock Payment Completed (Demo Mode). Transaction ID: ' . $payment->tran_id
             : '🎉 SSLCommerz Payment Successful! Transaction ID: ' . $payment->tran_id;

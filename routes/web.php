@@ -1,10 +1,13 @@
 <?php
 
+use App\Http\Controllers\AdminActivityLogController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\FavoriteController;
+use App\Http\Controllers\FcmTokenController;
 use App\Http\Controllers\FoodRequestController;
 use App\Http\Controllers\MarketplaceController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProviderDashboardController;
@@ -44,6 +47,16 @@ Route::middleware('guest')->group(function () {
 // Authenticated Routes
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // In-App Notifications (Bell Dropdown)
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+
+    // Firebase Cloud Messaging (Browser Device Token Management)
+    Route::get('/fcm/public-config', [FcmTokenController::class, 'publicConfig'])->name('fcm.public-config');
+    Route::post('/fcm/tokens', [FcmTokenController::class, 'store'])->name('fcm.tokens.store');
+    Route::delete('/fcm/tokens', [FcmTokenController::class, 'destroy'])->name('fcm.tokens.destroy');
 
     // Favorites Page
     Route::get('/favorites', [FavoriteController::class, 'index'])->name('favorites.index');
@@ -101,5 +114,6 @@ Route::middleware('auth')->group(function () {
     // Admin Routes
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/activity-logs', [AdminActivityLogController::class, 'index'])->name('activity-logs.index');
     });
 });

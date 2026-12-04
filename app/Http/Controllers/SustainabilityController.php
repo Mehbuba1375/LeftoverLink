@@ -167,9 +167,10 @@ class SustainabilityController extends Controller
         // ─── Monthly Trends (Last 6 Months) ─────────────────────
 
         $monthlyData = [];
+        $currentMonthStart = now()->startOfMonth();
         for ($i = 5; $i >= 0; $i--) {
-            $monthStart = now()->subMonths($i)->startOfMonth();
-            $monthEnd = now()->subMonths($i)->endOfMonth();
+            $monthStart = $currentMonthStart->copy()->subMonths($i)->startOfMonth();
+            $monthEnd = $monthStart->copy()->endOfMonth();
             $monthLabel = $monthStart->format('M Y');
 
             $monthReservations = Reservation::where('status', Reservation::STATUS_COMPLETED)
@@ -183,7 +184,7 @@ class SustainabilityController extends Controller
             $monthlyData[] = [
                 'label' => $monthLabel,
                 'short_label' => $monthStart->format('M'),
-                'meals' => $monthReservations + $monthRequests,
+                'meals' => (int) ($monthReservations + $monthRequests),
             ];
         }
 

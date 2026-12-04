@@ -139,84 +139,163 @@
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         <!-- Left: Transaction Split and Info -->
-        <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] space-y-6 lg:col-span-1">
-            <h3 class="font-heading font-bold text-base text-[#222222] border-b border-gray-100 pb-3">Rescued Share Breakdown</h3>
-            
-            <div class="space-y-4">
-                <div class="flex justify-between items-center text-xs">
-                    <span class="text-[#666666]">Total Transactions</span>
-                    <span class="font-bold text-[#222222]">{{ number_format($stats['total_transactions']) }}</span>
-                </div>
-                
-                <div class="space-y-2">
-                    <div class="flex justify-between text-xs font-medium">
-                        <span class="text-[#2E7D32]">Completed Consumer Pickups</span>
-                        <span>{{ number_format($stats['completed_pickups']) }}</span>
+        @php
+            $pickupPercentage = $stats['total_transactions'] > 0 ? ($stats['completed_pickups'] / $stats['total_transactions']) * 100 : 0;
+            $ngoPercentage = $stats['total_transactions'] > 0 ? ($stats['ngo_donations'] / $stats['total_transactions']) * 100 : 0;
+        @endphp
+        <div class="bg-gradient-to-br from-white via-white to-[#FFF9E8]/55 p-6 rounded-2xl shadow-xs border border-[#EFE5CD] flex flex-col justify-between space-y-5 lg:col-span-1 hover:shadow-md transition-shadow">
+            <div class="flex items-center justify-between border-b border-[#EFE5CD]/70 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-[#2E7D32]/10 text-[#2E7D32] flex items-center justify-center">
+                        <i class="fa-solid fa-chart-pie text-sm"></i>
                     </div>
-                    <div class="w-full bg-gray-100 rounded-full h-2">
-                        @php
-                            $pickupPercentage = $stats['total_transactions'] > 0 ? ($stats['completed_pickups'] / $stats['total_transactions']) * 100 : 0;
-                            $ngoPercentage = $stats['total_transactions'] > 0 ? ($stats['ngo_donations'] / $stats['total_transactions']) * 100 : 0;
-                        @endphp
-                        <div class="bg-[#2E7D32] h-2 rounded-full" style="width: {{ $pickupPercentage }}%"></div>
+                    <h3 class="font-heading font-bold text-base text-[#222222]">Rescued Share Breakdown</h3>
+                </div>
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-[#666666]">Share Split</span>
+            </div>
+
+            <!-- Highlighted Total Transactions Metric -->
+            <div class="bg-[#FFF9E8]/80 border border-[#EFE5CD] rounded-xl px-4 py-3.5 flex items-center justify-between shadow-2xs">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-[#2E7D32] text-white flex items-center justify-center shadow-xs shrink-0">
+                        <i class="fa-solid fa-receipt text-sm"></i>
+                    </div>
+                    <div>
+                        <span class="block text-xs font-bold text-[#666666] uppercase tracking-wider">Total Transactions</span>
+                        <span class="text-[11px] text-[#666666]">Completed pickups &amp; collections</span>
+                    </div>
+                </div>
+                <span class="text-2xl sm:text-3xl font-heading font-extrabold text-[#222222] tabular-nums tracking-tight">
+                    {{ number_format($stats['total_transactions']) }}
+                </span>
+            </div>
+
+            <!-- Split Channels -->
+            <div class="space-y-3.5">
+                <div class="bg-[#F9FAF9] rounded-xl p-3.5 border border-gray-100 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-medium gap-2">
+                        <span class="flex items-center gap-2 font-semibold text-[#2E7D32]">
+                            <span class="w-2 h-2 rounded-full bg-[#2E7D32] shrink-0"></span>
+                            Completed Consumer Pickups
+                        </span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="font-bold text-[#222222] tabular-nums">{{ number_format($stats['completed_pickups']) }}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#2E7D32]/10 text-[#2E7D32] tabular-nums">{{ round($pickupPercentage, 1) }}%</span>
+                        </div>
+                    </div>
+                    <div class="w-full bg-gray-200/70 rounded-full h-2.5 overflow-hidden">
+                        <div class="bg-gradient-to-r from-[#2E7D32] to-[#66BB6A] h-2.5 rounded-full transition-all duration-500" style="width: {{ $pickupPercentage }}%"></div>
                     </div>
                 </div>
 
-                <div class="space-y-2 pt-2">
-                    <div class="flex justify-between text-xs font-medium">
-                        <span class="text-amber-600">NGO Charity Donations</span>
-                        <span>{{ number_format($stats['ngo_donations']) }}</span>
+                <div class="bg-[#F9FAF9] rounded-xl p-3.5 border border-gray-100 space-y-2">
+                    <div class="flex justify-between items-center text-xs font-medium gap-2">
+                        <span class="flex items-center gap-2 font-semibold text-amber-700">
+                            <span class="w-2 h-2 rounded-full bg-amber-500 shrink-0"></span>
+                            NGO Charity Donations
+                        </span>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="font-bold text-[#222222] tabular-nums">{{ number_format($stats['ngo_donations']) }}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 tabular-nums">{{ round($ngoPercentage, 1) }}%</span>
+                        </div>
                     </div>
-                    <div class="w-full bg-gray-100 rounded-full h-2">
-                        <div class="bg-amber-500 h-2 rounded-full" style="width: {{ $ngoPercentage }}%"></div>
+                    <div class="w-full bg-gray-200/70 rounded-full h-2.5 overflow-hidden">
+                        <div class="bg-gradient-to-r from-amber-500 to-amber-400 h-2.5 rounded-full transition-all duration-500" style="width: {{ $ngoPercentage }}%"></div>
                     </div>
                 </div>
             </div>
-
-
         </div>
 
         <!-- Right: Monthly Rescue Trend Chart -->
-        <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] space-y-6 lg:col-span-2">
-            <div class="flex items-center justify-between border-b border-gray-100 pb-3">
-                <h3 class="font-heading font-bold text-base text-[#222222]">Monthly Food Rescue Activity</h3>
-                <span class="text-[10px] font-semibold text-[#666666] uppercase">Rescued Meals Quantity</span>
+        @php
+            $monthlyCollection = collect($monthlyData ?? []);
+            $totalMonthlyMeals = $monthlyCollection->sum('meals');
+            $yAxisMax = $totalMonthlyMeals > 0 ? max(1, (int) ($maxMonthlyMeals ?? 1)) : 0;
+            $yAxisMid = $yAxisMax > 0 ? (int) ceil($yAxisMax / 2) : 0;
+        @endphp
+        <div class="bg-white p-6 rounded-2xl shadow-xs border border-[#EFE5CD] space-y-5 lg:col-span-2 flex flex-col justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-[#2E7D32]/10 text-[#2E7D32] flex items-center justify-center">
+                        <i class="fa-solid fa-chart-column text-sm"></i>
+                    </div>
+                    <h3 class="font-heading font-bold text-base text-[#222222]">Monthly Food Rescue Activity</h3>
+                </div>
+                <span class="text-[10px] font-semibold text-[#666666] uppercase tracking-wider">Rescued Meals Quantity</span>
             </div>
 
-            <!-- Custom CSS Bar Chart -->
-            <div class="h-64 flex flex-col justify-end pt-4">
-                <div class="flex-1 flex items-end justify-between gap-2 sm:gap-6 px-2">
-                    @foreach($monthlyData as $data)
-                        @php
-                            $heightPercent = $maxMonthlyMeals > 0 ? ($data['meals'] / $maxMonthlyMeals) * 100 : 0;
-                            // Ensure there is at least a 2% height if meals count is greater than 0 so it displays visually
-                            if ($data['meals'] > 0 && $heightPercent < 4) {
-                                $heightPercent = 4;
-                            }
-                        @endphp
-                        <div class="flex-1 flex flex-col items-center group relative">
-                            <!-- Tooltip -->
-                            <div class="absolute -top-10 scale-0 group-hover:scale-100 transition-transform bg-[#222222] text-white text-[10px] px-2 py-1.5 rounded-lg shadow-md font-medium whitespace-nowrap z-10">
-                                {{ number_format($data['meals']) }} meals
-                            </div>
-                            <!-- Bar -->
-                            <div class="w-full bg-gradient-to-t from-[#2E7D32]/80 to-[#2E7D32] rounded-t-lg group-hover:opacity-90 transition-all duration-300 shadow-sm"
-                                 style="height: {{ $heightPercent }}%">
+            @if($monthlyCollection->isEmpty())
+                <div class="h-56 flex flex-col items-center justify-center text-center bg-[#F9FAF9] rounded-xl border border-dashed border-gray-200 p-6">
+                    <i class="fa-solid fa-chart-simple text-2xl text-gray-300 mb-2"></i>
+                    <p class="text-xs font-semibold text-[#222222]">No monthly activity data available yet</p>
+                    <p class="text-[11px] text-[#666666] mt-0.5">Completed pickups and NGO collections will appear here month by month.</p>
+                </div>
+            @else
+                <div class="space-y-2">
+                    <div class="flex gap-3 items-stretch">
+                        <!-- Y-Axis Scale Labels -->
+                        <div class="h-52 flex flex-col justify-between items-end pr-2 text-[10px] font-semibold text-[#666666] tabular-nums shrink-0 pt-6 pb-0.5 select-none">
+                            <span>{{ number_format($yAxisMax) }}</span>
+                            <span>{{ number_format($yAxisMid) }}</span>
+                            <span>0</span>
+                        </div>
+
+                        <!-- Plot Area (Explicit height ensures percentage bar heights compute reliably) -->
+                        <div class="flex-1 h-52 relative border-l border-b border-gray-200 pt-6 px-2 sm:px-4">
+                            <!-- Subtle horizontal reference lines -->
+                            <div class="pointer-events-none absolute inset-x-0 top-6 border-t border-dashed border-gray-100"></div>
+                            <div class="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-gray-100"></div>
+
+                            <div class="relative h-full w-full flex items-end justify-between gap-2 sm:gap-5">
+                                @foreach($monthlyCollection as $data)
+                                    @php
+                                        $meals = (int) ($data['meals'] ?? 0);
+                                        $heightPercent = ($yAxisMax > 0 && $meals > 0) ? max(6, round(($meals / $yAxisMax) * 100, 1)) : 0;
+                                    @endphp
+                                    <div class="flex-1 h-full flex flex-col items-center justify-end group relative min-w-0 focus:outline-none" tabindex="0">
+                                        <!-- Hover / Focus Tooltip -->
+                                        <div class="pointer-events-none absolute -top-1 opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity duration-150 bg-[#222222] text-white text-[10px] px-2.5 py-1 rounded-lg shadow-md font-medium whitespace-nowrap z-20">
+                                            {{ $data['label'] ?? '' }}: {{ number_format($meals) }} meals
+                                        </div>
+
+                                        @if($meals > 0)
+                                            <span class="text-[10px] font-bold text-[#2E7D32] mb-1 tabular-nums leading-none">{{ number_format($meals) }}</span>
+                                            <div class="w-full max-w-[44px] bg-gradient-to-t from-[#2E7D32] to-[#66BB6A] rounded-t-lg group-hover:brightness-95 transition-all duration-300 shadow-xs"
+                                                 style="height: {{ $heightPercent }}%"
+                                                 aria-label="{{ $data['label'] ?? '' }}: {{ number_format($meals) }} meals rescued">
+                                            </div>
+                                        @else
+                                            <span class="text-[10px] font-medium text-gray-400 mb-1 tabular-nums leading-none">0</span>
+                                            <div class="w-full max-w-[44px] h-[3px] bg-gray-200 rounded-full"
+                                                 aria-label="{{ $data['label'] ?? '' }}: 0 meals rescued">
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endforeach
                             </div>
                         </div>
-                    @endforeach
-                </div>
-                
-                <!-- X-Axis Labels -->
-                <div class="flex justify-between border-t border-gray-100 pt-3 px-2 mt-2">
-                    @foreach($monthlyData as $data)
-                        <div class="flex-1 text-center">
-                            <span class="hidden sm:inline text-[10px] font-bold text-[#666666]">{{ $data['label'] }}</span>
-                            <span class="sm:hidden text-[10px] font-bold text-[#666666]">{{ $data['short_label'] }}</span>
+                    </div>
+
+                    <!-- X-Axis Month Labels (Chronological Order) -->
+                    <div class="flex gap-3">
+                        <div class="w-8 pr-2 shrink-0"></div>
+                        <div class="flex-1 flex justify-between px-2 sm:px-4 gap-2 sm:gap-5">
+                            @foreach($monthlyCollection as $data)
+                                <div class="flex-1 text-center min-w-0">
+                                    <span class="hidden sm:inline text-[11px] font-bold text-[#666666] whitespace-nowrap">{{ $data['label'] ?? '' }}</span>
+                                    <span class="sm:hidden text-[10px] font-bold text-[#666666]">{{ $data['short_label'] ?? '' }}</span>
+                                </div>
+                            @endforeach
                         </div>
-                    @endforeach
+                    </div>
+
+                    @if($totalMonthlyMeals === 0)
+                        <p class="text-[11px] text-[#666666] text-center pt-1">
+                            No completed food rescue activity recorded during this period yet.
+                        </p>
+                    @endif
                 </div>
-            </div>
+            @endif
         </div>
     </div>
 

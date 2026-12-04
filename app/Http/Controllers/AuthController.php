@@ -108,6 +108,7 @@ class AuthController extends Controller
     {
         return match ($user->role) {
             'food_provider' => redirect()->intended(route('provider.reservations')),
+            'ngo' => redirect()->intended(route('donations.index')),
             'admin' => redirect()->route('admin.dashboard'),
             default => redirect()->route('marketplace.index'),
         };

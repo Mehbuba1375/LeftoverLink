@@ -88,12 +88,30 @@ class Food extends Model
 
     public function getAverageRatingAttribute()
     {
+        if (array_key_exists('reviews_avg_rating', $this->attributes)) {
+            $avg = $this->attributes['reviews_avg_rating'];
+            return $avg ? round((float) $avg, 1) : 0.0;
+        }
+
+        if ($this->relationLoaded('reviews')) {
+            $avg = $this->reviews->avg('rating');
+            return $avg ? round((float) $avg, 1) : 0.0;
+        }
+
         $avg = $this->reviews()->avg('rating');
-        return $avg ? round($avg, 1) : 0.0;
+        return $avg ? round((float) $avg, 1) : 0.0;
     }
 
     public function getReviewsCountAttribute()
     {
+        if (array_key_exists('reviews_count', $this->attributes)) {
+            return (int) $this->attributes['reviews_count'];
+        }
+
+        if ($this->relationLoaded('reviews')) {
+            return $this->reviews->count();
+        }
+
         return $this->reviews()->count();
     }
 

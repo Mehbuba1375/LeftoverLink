@@ -14,7 +14,10 @@ class MarketplaceController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Food::available()->with(['user', 'reviews']);
+        $query = Food::available()
+            ->with(['user:id,name,address'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews');
 
         $foods = $this->getFilteredPaginatedFoods($query, $request);
 
@@ -43,7 +46,10 @@ class MarketplaceController extends Controller
                 ];
             })->values()->toArray();
 
-        return view('marketplace.index', compact('foods', 'categories', 'providers', 'isDonationPage', 'currentUser', 'providerLocations'));
+        $userFavoriteIds = auth()->check() ? auth()->user()->favoriteFoods()->pluck('foods.id')->all() : [];
+        $initialMarketplaceState = $this->buildInitialMarketplaceState($foods, $request, $userFavoriteIds, false);
+
+        return view('marketplace.index', compact('foods', 'categories', 'providers', 'isDonationPage', 'currentUser', 'providerLocations', 'userFavoriteIds', 'initialMarketplaceState'));
     }
 
     /**
@@ -53,7 +59,11 @@ class MarketplaceController extends Controller
     {
         $request->merge(['is_donation_page' => '1', 'type' => 'donated']);
 
-        $query = Food::available()->where('donation_status', true)->with(['user', 'reviews']);
+        $query = Food::available()
+            ->where('donation_status', true)
+            ->with(['user:id,name,address'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews');
 
         $foods = $this->getFilteredPaginatedFoods($query, $request);
 
@@ -82,7 +92,10 @@ class MarketplaceController extends Controller
                 ];
             })->values()->toArray();
 
-        return view('marketplace.index', compact('foods', 'categories', 'providers', 'isDonationPage', 'currentUser', 'providerLocations'));
+        $userFavoriteIds = auth()->check() ? auth()->user()->favoriteFoods()->pluck('foods.id')->all() : [];
+        $initialMarketplaceState = $this->buildInitialMarketplaceState($foods, $request, $userFavoriteIds, true);
+
+        return view('marketplace.index', compact('foods', 'categories', 'providers', 'isDonationPage', 'currentUser', 'providerLocations', 'userFavoriteIds', 'initialMarketplaceState'));
     }
 
     /**
@@ -94,14 +107,15 @@ class MarketplaceController extends Controller
             if (!auth()->check()) {
                 return response()->json([
                     'count' => 0,
+                    'total_favorites_count' => 0,
                     'data' => [],
                     'current_user' => null,
                     'providers' => [],
                 ]);
             }
-            $query = auth()->user()->favoriteFoods()->with(['user:id,name,phone,address', 'reviews']);
+            $query = auth()->user()->favoriteFoods()->with(['user:id,name,phone,address'])->withAvg('reviews', 'rating')->withCount('reviews');
         } else {
-            $query = Food::available()->with(['user:id,name,phone,address', 'reviews']);
+            $query = Food::available()->with(['user:id,name,phone,address'])->withAvg('reviews', 'rating')->withCount('reviews');
         }
 
         $this->applyFilters($query, $request, skipSort: true);
@@ -123,39 +137,7 @@ class MarketplaceController extends Controller
 
         $userFavoriteIds = auth()->check() ? auth()->user()->favoriteFoods()->pluck('foods.id')->toArray() : [];
 
-        $foods = $foodCollection->map(function ($food) use ($userFavoriteIds, $userCoords) {
-            $lat = $this->isValidLatitude($food->latitude) ? (float) $food->latitude : null;
-            $lng = $this->isValidLongitude($food->longitude) ? (float) $food->longitude : null;
-            $distanceKm = ($userCoords !== null && $lat !== null && $lng !== null)
-                ? round($this->haversineDistanceKm($userCoords['latitude'], $userCoords['longitude'], $lat, $lng), 2)
-                : null;
-
-            return [
-                'id' => $food->id,
-                'food_name' => $food->food_name,
-                'category' => $food->category,
-                'quantity' => $food->quantity,
-                'approximate_weight' => $food->approximate_weight !== null ? (float) $food->approximate_weight : null,
-                'price' => number_format($food->price, 2),
-                'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : null,
-                'expiration_time_raw' => $food->expiration_time ? $food->expiration_time->toIso8601String() : null,
-                'is_expired' => $food->expiration_time ? $food->expiration_time->isPast() : false,
-                'pickup_window' => $food->pickup_window,
-                'pickup_start_time' => $food->pickup_start_time ? \Carbon\Carbon::parse($food->pickup_start_time)->format('H:i') : null,
-                'pickup_end_time' => $food->pickup_end_time ? \Carbon\Carbon::parse($food->pickup_end_time)->format('H:i') : null,
-                'donation_status' => (bool)$food->donation_status,
-                'image_url' => $food->image_url,
-                'provider_name' => $food->user ? $food->user->name : 'Food Provider',
-                'provider_id' => $food->user_id,
-                'user_id' => $food->user_id,
-                'average_rating' => $food->average_rating,
-                'reviews_count' => $food->reviews_count,
-                'is_favorited' => in_array($food->id, $userFavoriteIds),
-                'latitude' => $lat,
-                'longitude' => $lng,
-                'distance_km' => $distanceKm,
-            ];
-        })->values();
+        $foods = $foodCollection->map(fn($food) => $this->serializeFoodForMarketplace($food, $userFavoriteIds, $userCoords))->values();
 
         $currentUser = auth()->check() ? [
             'id' => auth()->id(),
@@ -179,11 +161,87 @@ class MarketplaceController extends Controller
 
         return response()->json([
             'count' => $foods->count(),
+            'total_favorites_count' => count($userFavoriteIds),
             'data' => $foods,
             'current_user' => $currentUser,
             'providers' => $providerLocations,
             'location_required' => $locationRequired,
         ]);
+    }
+
+    /**
+     * Build immediate SSR hydration state when all matching foods fit on the initial page
+     * so initial page render avoids a redundant /marketplace/api/search waterfall.
+     */
+    private function buildInitialMarketplaceState($foods, Request $request, array $userFavoriteIds, bool $isDonationPage): ?array
+    {
+        if (!($foods instanceof LengthAwarePaginator) || $foods->hasMorePages()) {
+            return null;
+        }
+
+        if ($request->filled('search')
+            || ($request->filled('category') && $request->input('category') !== 'all')
+            || ($request->filled('provider_id') && $request->input('provider_id') !== 'all')
+            || $request->filled('min_price')
+            || $request->filled('max_price')
+            || ($request->filled('sort') && $request->input('sort') !== 'latest')
+            || (!$isDonationPage && $request->filled('type') && $request->input('type') !== 'all')
+        ) {
+            return null;
+        }
+
+        $userCoords = $this->resolveUserCoordinates($request);
+        $serialized = $foods->getCollection()
+            ->map(fn($food) => $this->serializeFoodForMarketplace($food, $userFavoriteIds, $userCoords))
+            ->values()
+            ->all();
+
+        return [
+            'path' => '/' . ltrim($request->path(), '/'),
+            'count' => count($serialized),
+            'data' => $serialized,
+        ];
+    }
+
+    /**
+     * Format a Food model into the marketplace card/modal payload cleanly without N+1 queries.
+     */
+    private function serializeFoodForMarketplace(Food $food, array $userFavoriteIds, ?array $userCoords): array
+    {
+        $lat = $this->isValidLatitude($food->latitude) ? (float) $food->latitude : null;
+        $lng = $this->isValidLongitude($food->longitude) ? (float) $food->longitude : null;
+        $distanceKm = ($userCoords !== null && $lat !== null && $lng !== null)
+            ? round($this->haversineDistanceKm($userCoords['latitude'], $userCoords['longitude'], $lat, $lng), 2)
+            : null;
+
+        return [
+            'id' => $food->id,
+            'food_name' => $food->food_name,
+            'description' => $food->description,
+            'category' => $food->category,
+            'quantity' => $food->quantity,
+            'approximate_weight' => $food->approximate_weight !== null ? (float) $food->approximate_weight : null,
+            'formatted_weight' => $food->formatted_approximate_weight,
+            'price' => number_format($food->price, 2),
+            'expiration_time' => $food->expiration_time ? $food->expiration_time->format('M d, Y h:i A') : null,
+            'expiration_time_raw' => $food->expiration_time ? $food->expiration_time->toIso8601String() : null,
+            'is_expired' => $food->expiration_time ? $food->expiration_time->isPast() : false,
+            'pickup_window' => $food->pickup_window,
+            'pickup_start_time' => $food->pickup_start_time ? \Carbon\Carbon::parse($food->pickup_start_time)->format('H:i') : null,
+            'pickup_end_time' => $food->pickup_end_time ? \Carbon\Carbon::parse($food->pickup_end_time)->format('H:i') : null,
+            'donation_status' => (bool)$food->donation_status,
+            'image_url' => $food->image_url,
+            'provider_name' => $food->user ? $food->user->name : 'Food Provider',
+            'provider_address' => $food->user ? $food->user->address : null,
+            'provider_id' => $food->user_id,
+            'user_id' => $food->user_id,
+            'average_rating' => $food->average_rating,
+            'reviews_count' => $food->reviews_count,
+            'is_favorited' => in_array($food->id, $userFavoriteIds),
+            'latitude' => $lat,
+            'longitude' => $lng,
+            'distance_km' => $distanceKm,
+        ];
     }
 
     /**

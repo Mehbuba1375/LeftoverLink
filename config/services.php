@@ -35,13 +35,6 @@ return [
         ],
     ],
 
-    // Twilio SMS — Module 3 (SM OMER AZAM)
-    'twilio' => [
-        'sid'   => env('TWILIO_SID'),
-        'token' => env('TWILIO_TOKEN'),
-        'from'  => env('TWILIO_FROM'),
-    ],
-
     // Cloudinary Image Storage
     'cloudinary' => [
         'cloud_name' => env('CLOUDINARY_CLOUD_NAME'),
