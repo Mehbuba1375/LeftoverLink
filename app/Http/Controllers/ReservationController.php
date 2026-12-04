@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Food;
+use App\Models\FoodRequest;
 use App\Models\Reservation;
 use App\Services\TwilioSmsService;
 use Illuminate\Http\Request;
@@ -10,20 +11,29 @@ use Illuminate\Support\Facades\DB;
 
 class ReservationController extends Controller
 {
+    private function errorResponse(Request $request, string $message, int $status = 422)
+    {
+        if ($request->wantsJson()) {
+            return response()->json(['message' => $message], $status);
+        }
+
+        if ($status === 403) {
+            abort(403, $message);
+        }
+
+        return back()->with('error', $message);
+    }
+
     /**
      * Consumer creates a reservation for a food item.
-     * Decrements food quantity and creates a reservation record.
+     * Atomically checks & decrements food quantity and creates a Pending Approval reservation.
      */
     public function store(Request $request, Food $food)
     {
         $user = auth()->user();
 
-        // Prevent self-reservation: A user/provider cannot reserve their own food listing
-        if ($food->user_id === $user->id) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'You cannot reserve your own food listing.'], 403);
-            }
-            return back()->with('error', 'You cannot reserve your own food listing.');
+        if ((int) $food->user_id === (int) $user->id) {
+            return $this->errorResponse($request, 'You cannot reserve your own food listing.', 403);
         }
 
         $validated = $request->validate([
@@ -36,71 +46,70 @@ class ReservationController extends Controller
         // Validate preferred pickup time falls within food listing's pickup window
         if (!empty($validated['preferred_pickup_time']) && $food->pickup_start_time && $food->pickup_end_time) {
             if (!$this->isTimeWithinWindow($validated['preferred_pickup_time'], $food->pickup_start_time, $food->pickup_end_time)) {
-                if ($request->wantsJson()) {
-                    return response()->json(['message' => "Selected pickup time must fall within the food listing's pickup window ({$food->pickup_window})."], 422);
-                }
-                return back()->with('error', "Selected pickup time must fall within the food listing's pickup window ({$food->pickup_window}).");
+                return $this->errorResponse($request, "Selected pickup time must fall within the food listing's pickup window ({$food->pickup_window}).");
             }
         }
 
-        // Check if the food item is still available (not expired, has stock)
-        if ($food->expiration_time <= now()) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'This food item has expired and is no longer available.'], 422);
-            }
-            return back()->with('error', 'This food item has expired and is no longer available.');
-        }
-
-        if ($food->quantity <= 0) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'This food item is out of stock.'], 422);
-            }
-            return back()->with('error', 'This food item is out of stock.');
-        }
-
-        if ($validated['quantity'] > $food->quantity) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'Requested quantity exceeds available stock. Only ' . $food->quantity . ' items available.'], 422);
-            }
-            return back()->with('error', 'Requested quantity exceeds available stock. Only ' . $food->quantity . ' items available.');
-        }
-
-        // Check for existing active reservation by this user for this food
-        $existingReservation = Reservation::where('user_id', $user->id)
-            ->where('food_id', $food->id)
-            ->where('status', Reservation::STATUS_RESERVED)
-            ->first();
-
-        if ($existingReservation) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'You already have an active reservation for this food item.'], 422);
-            }
-            return back()->with('error', 'You already have an active reservation for this food item.');
-        }
-
-        // Use a transaction to ensure atomicity
         $reservation = null;
-        DB::transaction(function () use ($food, $user, $validated, &$reservation) {
-            // Decrement food quantity
-            $food->decrement('quantity', $validated['quantity']);
+        $errorMessage = null;
+        $errorStatus = 422;
 
-            // Create reservation with schedule details
+        DB::transaction(function () use ($food, $user, $validated, &$reservation, &$errorMessage, &$errorStatus) {
+            $lockedFood = Food::where('id', $food->id)->lockForUpdate()->first();
+
+            if (!$lockedFood || ($lockedFood->expiration_time && $lockedFood->expiration_time <= now())) {
+                $errorMessage = 'This food item has expired and is no longer available.';
+                return;
+            }
+
+            if ($lockedFood->quantity <= 0) {
+                $errorMessage = 'This food item is out of stock.';
+                return;
+            }
+
+            if ($validated['quantity'] > $lockedFood->quantity) {
+                $errorMessage = 'Requested quantity exceeds available stock. Only ' . $lockedFood->quantity . ' items available.';
+                return;
+            }
+
+            $existingReservation = Reservation::where('user_id', $user->id)
+                ->where('food_id', $lockedFood->id)
+                ->whereIn('status', Reservation::ACTIVE_STATUSES)
+                ->lockForUpdate()
+                ->first();
+
+            if ($existingReservation) {
+                $errorMessage = 'You already have an active reservation for this food item.';
+                return;
+            }
+
+            $lockedFood->decrement('quantity', $validated['quantity']);
+
+            $isFree = (bool) $lockedFood->donation_status || (float) $lockedFood->price <= 0;
+
             $reservation = Reservation::create([
                 'user_id' => $user->id,
-                'food_id' => $food->id,
+                'food_id' => $lockedFood->id,
                 'quantity' => $validated['quantity'],
-                'status' => Reservation::STATUS_RESERVED,
+                'stock_deducted' => true,
+                'status' => Reservation::STATUS_PENDING_APPROVAL,
+                'payment_status' => $isFree ? 'not_required' : 'unpaid',
+                'payment_method' => $isFree ? Reservation::PAYMENT_METHOD_FREE : null,
                 'preferred_pickup_date' => $validated['preferred_pickup_date'] ?? null,
                 'preferred_pickup_time' => $validated['preferred_pickup_time'] ?? null,
-                'approved_pickup_date' => $validated['preferred_pickup_date'] ?? null,
-                'approved_pickup_time' => $validated['preferred_pickup_time'] ?? null,
+                'approved_pickup_date' => null,
+                'approved_pickup_time' => null,
                 'pickup_schedule_status' => 'pending',
                 'reserved_at' => now(),
                 'notes' => $validated['notes'] ?? null,
             ]);
         });
 
-        // Send SMS notification for reservation confirmation
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage, $errorStatus);
+        }
+
+        // Send SMS notification for reservation submission
         try {
             if ($reservation) {
                 app(TwilioSmsService::class)->sendReservationConfirmation($reservation->load(['user', 'food']));
@@ -111,54 +120,73 @@ class ReservationController extends Controller
 
         if ($request->wantsJson()) {
             return response()->json([
-                'message' => 'Food item reserved successfully! Please pick it up during the pickup window.',
+                'message' => 'Reservation request submitted! Waiting for provider approval.',
                 'food_id' => $food->id,
+                'reservation_id' => $reservation?->id,
             ]);
         }
 
-        return redirect()->route('reservations.index')
-            ->with('success', '🎉 Food item reserved successfully! Please pick it up during the pickup window.');
+        return redirect()->route('reservations.history_dashboard')
+            ->with('success', '🎉 Reservation request submitted! Waiting for provider approval.');
     }
 
     /**
-     * Consumer cancels their own reservation.
-     * Restores the quantity back to the food item.
+     * Consumer or Provider cancels an active reservation.
+     * Atomically restores stock once using row-level locking.
      */
     public function cancel(Request $request, Reservation $reservation)
     {
         $user = auth()->user();
 
-        // Only the reservation owner, food listing provider, or admin can cancel
-        if ($reservation->user_id !== $user->id && $reservation->food->user_id !== $user->id && !$user->isAdmin()) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'Unauthorized action.'], 403);
-            }
-            return back()->with('error', 'Unauthorized action.');
+        if (!$reservation->food && !$user->isAdmin() && (int) $reservation->user_id !== (int) $user->id) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
         }
 
-        if (!$reservation->canBeCancelled()) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'This reservation cannot be cancelled. It is already ' . $reservation->status . '.'], 422);
-            }
-            return back()->with('error', 'This reservation cannot be cancelled. It is already ' . $reservation->status . '.');
+        $isOwnerConsumer = (int) $reservation->user_id === (int) $user->id;
+        $isOwnerProvider = $reservation->food && (int) $reservation->food->user_id === (int) $user->id;
+
+        if (!$isOwnerConsumer && !$isOwnerProvider && !$user->isAdmin()) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
         }
 
-        DB::transaction(function () use ($reservation) {
-            // Restore food quantity
-            $reservation->food->increment('quantity', $reservation->quantity);
+        $errorMessage = null;
+        $errorStatus = 422;
 
-            // Update reservation status
-            $reservation->update([
+        DB::transaction(function () use ($reservation, $isOwnerProvider, $user, &$errorMessage, &$errorStatus) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canBeCancelled()) {
+                $errorMessage = 'This reservation cannot be cancelled. It is already ' . ($locked ? $locked->status_label : 'unavailable') . '.';
+                return;
+            }
+
+            if (!$isOwnerProvider && !$user->isAdmin() && $locked->hasPickupTimePassed()) {
+                $errorMessage = 'This reservation cannot be cancelled because the pickup time has already passed.';
+                return;
+            }
+
+            if ($locked->stock_deducted && $locked->food_id) {
+                $lockedFood = Food::where('id', $locked->food_id)->lockForUpdate()->first();
+                if ($lockedFood) {
+                    $lockedFood->increment('quantity', $locked->quantity);
+                }
+            }
+
+            $locked->update([
                 'status' => Reservation::STATUS_CANCELLED,
                 'cancelled_at' => now(),
+                'stock_deducted' => false,
             ]);
         });
 
-        // Send SMS notification for cancellation
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage, $errorStatus);
+        }
+
         try {
-            app(TwilioSmsService::class)->sendReservationCancellation($reservation->load(['user', 'food']));
+            app(TwilioSmsService::class)->sendReservationCancellation($reservation->fresh()->load(['user', 'food']));
         } catch (\Exception $e) {
-            // SMS failure should never block the cancellation flow
+            // Non-blocking
         }
 
         if ($request->wantsJson()) {
@@ -172,43 +200,213 @@ class ReservationController extends Controller
     }
 
     /**
-     * Provider marks a reservation as completed (pickup confirmed).
+     * Provider approves a pending reservation.
+     */
+    public function approve(Request $request, Reservation $reservation)
+    {
+        $user = auth()->user();
+
+        if (!$reservation->food || ((int) $reservation->food->user_id !== (int) $user->id && !$user->isAdmin())) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
+        }
+
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canBeApproved()) {
+                if ($locked && $locked->isAwaitingCustomerScheduleApproval()) {
+                    $errorMessage = 'You proposed a new meetup time. Please wait for the customer to approve the meetup time first.';
+                } else {
+                    $errorMessage = 'This reservation cannot be approved in its current state (' . ($locked ? $locked->status_label : 'unknown') . ').';
+                }
+                return;
+            }
+
+            if ($locked->payment_status === 'failed' && !$locked->stock_deducted) {
+                $errorMessage = 'Cannot approve this reservation because its stock hold was released.';
+                return;
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_APPROVED,
+                'approved_at' => now(),
+                'approved_pickup_date' => $locked->preferred_pickup_date,
+                'approved_pickup_time' => $locked->preferred_pickup_time,
+                'pickup_schedule_status' => 'approved',
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
+        try {
+            app(TwilioSmsService::class)->sendReservationApproved($reservation->fresh()->load(['user', 'food']));
+        } catch (\Exception $e) {
+            // Non-blocking
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => 'Reservation approved successfully!',
+                'reservation_id' => $reservation->id,
+                'status' => Reservation::STATUS_APPROVED,
+            ]);
+        }
+
+        return back()->with('success', '✅ Reservation approved successfully!');
+    }
+
+    /**
+     * Provider rejects an incoming reservation and safely restores stock once.
+     */
+    public function reject(Request $request, Reservation $reservation)
+    {
+        $user = auth()->user();
+
+        if (!$reservation->food || ((int) $reservation->food->user_id !== (int) $user->id && !$user->isAdmin())) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
+        }
+
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canBeRejected()) {
+                $errorMessage = 'This reservation cannot be rejected in its current state (' . ($locked ? $locked->status_label : 'unknown') . ').';
+                return;
+            }
+
+            if ($locked->stock_deducted && $locked->food_id) {
+                $lockedFood = Food::where('id', $locked->food_id)->lockForUpdate()->first();
+                if ($lockedFood) {
+                    $lockedFood->increment('quantity', $locked->quantity);
+                }
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_REJECTED,
+                'rejected_at' => now(),
+                'stock_deducted' => false,
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
+        try {
+            app(TwilioSmsService::class)->sendReservationCancellation($reservation->fresh()->load(['user', 'food']));
+        } catch (\Exception $e) {
+            // Non-blocking
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => 'Reservation rejected and stock restored.',
+                'reservation_id' => $reservation->id,
+                'status' => Reservation::STATUS_REJECTED,
+            ]);
+        }
+
+        return back()->with('success', 'Reservation rejected and stock restored.');
+    }
+
+    /**
+     * Provider marks an approved reservation as Ready for Pickup.
+     */
+    public function markReadyForPickup(Request $request, Reservation $reservation)
+    {
+        $user = auth()->user();
+
+        if (!$reservation->food || ((int) $reservation->food->user_id !== (int) $user->id && !$user->isAdmin())) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
+        }
+
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canBeMarkedReadyForPickup()) {
+                $errorMessage = 'Only approved reservations can be marked as Ready for Pickup.';
+                return;
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_READY_FOR_PICKUP,
+                'ready_at' => now(),
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => 'Reservation marked as Ready for Pickup!',
+                'reservation_id' => $reservation->id,
+                'status' => Reservation::STATUS_READY_FOR_PICKUP,
+            ]);
+        }
+
+        return back()->with('success', '📦 Reservation marked as Ready for Pickup!');
+    }
+
+    /**
+     * Provider marks an approved reservation as completed (pickup confirmed).
+     * Enforces payment condition: online paid OR Cash on Delivery OR free donation.
+     * Does NOT alter food stock.
      */
     public function complete(Request $request, Reservation $reservation)
     {
         $user = auth()->user();
 
-        // Only the food provider who owns the listing (or admin) can complete a reservation
-        if (!$reservation->food || ((int)$reservation->food->user_id !== (int)$user->id && !$user->isAdmin())) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'Unauthorized action.'], 403);
-            }
-            return back()->with('error', 'Unauthorized action.');
+        if (!$reservation->food || ((int) $reservation->food->user_id !== (int) $user->id && !$user->isAdmin())) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
         }
 
-        if (!$reservation->canBeCompleted()) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'This reservation cannot be completed. It is already ' . $reservation->status . '.'], 422);
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canBeCompleted()) {
+                $errorMessage = 'This reservation cannot be completed. Current status: ' . ($locked ? $locked->status_label : 'unknown') . '.';
+                return;
             }
-            return back()->with('error', 'This reservation cannot be completed. It is already ' . $reservation->status . '.');
+
+            $food = $locked->food_id ? Food::where('id', $locked->food_id)->first() : null;
+            if (!$locked->hasSatisfiedPaymentCondition($food)) {
+                $errorMessage = 'Cannot mark as completed until the customer completes online payment or selects Cash on Delivery.';
+                return;
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_COMPLETED,
+                'completed_at' => now(),
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
         }
 
-        $reservation->update([
-            'status' => Reservation::STATUS_COMPLETED,
-            'completed_at' => now(),
-        ]);
-
-        // Send SMS notification for pickup completion
         try {
-            app(TwilioSmsService::class)->sendPickupCompleted($reservation->load(['user', 'food']));
+            app(TwilioSmsService::class)->sendPickupCompleted($reservation->fresh()->load(['user', 'food']));
         } catch (\Exception $e) {
-            // SMS failure should never block the completion flow
+            // Non-blocking
         }
 
         if ($request->wantsJson()) {
             return response()->json([
                 'message' => 'Reservation marked as completed. Pickup confirmed!',
                 'reservation_id' => $reservation->id,
+                'status' => Reservation::STATUS_COMPLETED,
             ]);
         }
 
@@ -216,51 +414,23 @@ class ReservationController extends Controller
     }
 
     /**
-     * Provider approves requested pickup schedule.
+     * Provider approves requested pickup schedule (equivalent to approving a pending reservation).
      */
     public function approveSchedule(Request $request, Reservation $reservation)
     {
-        $user = auth()->user();
-
-        if (!$reservation->food || ((int)$reservation->food->user_id !== (int)$user->id && !$user->isAdmin())) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'Unauthorized action.'], 403);
-            }
-            return back()->with('error', 'Unauthorized action.');
-        }
-
-        $reservation->update([
-            'approved_pickup_date' => $reservation->preferred_pickup_date ?? $reservation->approved_pickup_date,
-            'approved_pickup_time' => $reservation->preferred_pickup_time ?? $reservation->approved_pickup_time,
-            'pickup_schedule_status' => 'approved',
-        ]);
-
-        // Send SMS notification for schedule approval
-        try {
-            app(TwilioSmsService::class)->sendScheduleApproved($reservation->load(['user', 'food']));
-        } catch (\Exception $e) {
-            // SMS failure should never block the approval flow
-        }
-
-        if ($request->wantsJson()) {
-            return response()->json(['message' => 'Pickup schedule approved successfully!']);
-        }
-
-        return back()->with('success', '✅ Pickup schedule approved successfully!');
+        return $this->approve($request, $reservation);
     }
 
     /**
-     * Provider adjusts requested pickup schedule.
+     * Provider proposes a different meetup date/time BEFORE approval.
+     * Moves reservation to awaiting_customer_schedule_approval and blocks immediate provider approval.
      */
     public function adjustSchedule(Request $request, Reservation $reservation)
     {
         $user = auth()->user();
 
-        if (!$reservation->food || ((int)$reservation->food->user_id !== (int)$user->id && !$user->isAdmin())) {
-            if ($request->wantsJson()) {
-                return response()->json(['message' => 'Unauthorized action.'], 403);
-            }
-            return back()->with('error', 'Unauthorized action.');
+        if (!$reservation->food || ((int) $reservation->food->user_id !== (int) $user->id && !$user->isAdmin())) {
+            return $this->errorResponse($request, 'Unauthorized action.', 403);
         }
 
         $validated = $request->validate([
@@ -270,34 +440,170 @@ class ReservationController extends Controller
 
         $food = $reservation->food;
 
-        // Validate adjusted pickup time falls within food listing's pickup window
         if ($food->pickup_start_time && $food->pickup_end_time) {
             if (!$this->isTimeWithinWindow($validated['adjusted_pickup_time'], $food->pickup_start_time, $food->pickup_end_time)) {
-                if ($request->wantsJson()) {
-                    return response()->json(['message' => "Adjusted pickup time must fall within the food listing's pickup window ({$food->pickup_window})."], 422);
-                }
-                return back()->with('error', "Adjusted pickup time must fall within the food listing's pickup window ({$food->pickup_window}).");
+                return $this->errorResponse($request, "Proposed meetup time must fall within the food listing's pickup window ({$food->pickup_window}).");
             }
         }
 
-        $reservation->update([
-            'approved_pickup_date' => $validated['adjusted_pickup_date'],
-            'approved_pickup_time' => $validated['adjusted_pickup_time'],
-            'pickup_schedule_status' => 'adjusted',
-        ]);
+        $errorMessage = null;
 
-        // Send SMS notification for schedule adjustment
+        DB::transaction(function () use ($reservation, $validated, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->canProposeScheduleChange()) {
+                $errorMessage = 'Meetup time cannot be changed after the reservation has already been approved or finalized.';
+                return;
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+                'proposed_pickup_date' => $validated['adjusted_pickup_date'],
+                'proposed_pickup_time' => $validated['adjusted_pickup_time'],
+                'approved_pickup_date' => null,
+                'approved_pickup_time' => null,
+                'pickup_schedule_status' => 'adjusted',
+                'schedule_proposed_at' => now(),
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
         try {
-            app(TwilioSmsService::class)->sendScheduleAdjusted($reservation->load(['user', 'food']));
+            app(TwilioSmsService::class)->sendScheduleAdjusted($reservation->fresh()->load(['user', 'food']));
         } catch (\Exception $e) {
-            // SMS failure should never block the adjustment flow
+            // Non-blocking
         }
 
         if ($request->wantsJson()) {
-            return response()->json(['message' => 'Pickup schedule adjusted successfully!']);
+            return response()->json([
+                'message' => 'Proposed meetup time sent to customer for approval.',
+                'status' => Reservation::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+            ]);
         }
 
-        return back()->with('success', '✅ Pickup schedule adjusted successfully!');
+        return back()->with('success', '📅 Proposed meetup time sent to customer. Reservation awaits customer approval.');
+    }
+
+    /**
+     * Consumer accepts the provider's latest proposed meetup time, moving reservation to approved.
+     */
+    public function acceptSchedule(Request $request, Reservation $reservation)
+    {
+        $user = auth()->user();
+
+        if ((int) $reservation->user_id !== (int) $user->id) {
+            return $this->errorResponse($request, 'Only the assigned customer can approve a proposed meetup time.', 403);
+        }
+
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, $request, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !$locked->isAwaitingCustomerScheduleApproval()) {
+                $errorMessage = 'There is no proposed meetup schedule currently awaiting your approval.';
+                return;
+            }
+
+            if (!$locked->isScheduleAdjusted() || !$locked->proposed_pickup_date) {
+                $errorMessage = 'Proposed meetup time details are missing or invalid.';
+                return;
+            }
+
+            if ($request->filled('schedule_proposed_at') && $locked->schedule_proposal_token !== (string) $request->input('schedule_proposed_at')) {
+                $errorMessage = 'This meetup time proposal is outdated or has been replaced by a newer proposal.';
+                return;
+            }
+
+            $locked->update([
+                'status' => Reservation::STATUS_APPROVED,
+                'approved_at' => now(),
+                'approved_pickup_date' => $locked->proposed_pickup_date,
+                'approved_pickup_time' => $locked->proposed_pickup_time,
+                'pickup_schedule_status' => 'approved',
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
+        try {
+            app(TwilioSmsService::class)->sendScheduleAcceptedToProvider($reservation->fresh()->load(['user', 'food.user']));
+        } catch (\Exception $e) {
+            // Non-blocking
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => 'Meetup time approved! Your reservation is now approved.',
+                'status' => Reservation::STATUS_APPROVED,
+            ]);
+        }
+
+        return back()->with('success', '✅ Meetup time approved! Your reservation is now approved. Please choose a payment method if required.');
+    }
+
+    /**
+     * Consumer chooses Cash on Delivery after provider approval.
+     */
+    public function selectCashOnDelivery(Request $request, Reservation $reservation)
+    {
+        $user = auth()->user();
+
+        if ((int) $reservation->user_id !== (int) $user->id) {
+            return $this->errorResponse($request, 'Only the assigned customer can select a payment method.', 403);
+        }
+
+        $errorMessage = null;
+
+        DB::transaction(function () use ($reservation, &$errorMessage) {
+            $locked = Reservation::where('id', $reservation->id)->lockForUpdate()->first();
+
+            if (!$locked || !in_array($locked->status, [Reservation::STATUS_APPROVED, Reservation::STATUS_READY_FOR_PICKUP], true)) {
+                $errorMessage = 'Payment method can only be selected after the reservation has been approved.';
+                return;
+            }
+
+            $food = $locked->food_id ? Food::where('id', $locked->food_id)->first() : null;
+            if (!$food || $food->donation_status || (float) $food->price <= 0) {
+                $errorMessage = 'Free donation items do not require payment selection.';
+                return;
+            }
+
+            if ($locked->payment_status === 'paid') {
+                $errorMessage = 'This reservation has already been paid online.';
+                return;
+            }
+
+            // Cancel any abandoned/unvalidated pending online payment attempts without touching food stock
+            \App\Models\Payment::where('reservation_id', $locked->id)
+                ->where('status', \App\Models\Payment::STATUS_PENDING)
+                ->update([
+                    'status' => \App\Models\Payment::STATUS_CANCELLED,
+                ]);
+
+            $locked->update([
+                'payment_method' => Reservation::PAYMENT_METHOD_COD,
+                'payment_status' => 'unpaid',
+            ]);
+        });
+
+        if ($errorMessage) {
+            return $this->errorResponse($request, $errorMessage);
+        }
+
+        if ($request->wantsJson()) {
+            return response()->json([
+                'message' => 'Cash on Delivery selected. Payment is due at pickup.',
+                'payment_method' => Reservation::PAYMENT_METHOD_COD,
+            ]);
+        }
+
+        return back()->with('success', '💵 Cash on Delivery selected! Payment is due on pickup.');
     }
 
     /**
@@ -308,15 +614,19 @@ class ReservationController extends Controller
         $user = auth()->user();
 
         $reservations = Reservation::where('user_id', $user->id)
-            ->with(['food.user'])
+            ->with(['food.user', 'payment', 'review'])
             ->latest('reserved_at')
             ->get();
 
         $stats = [
             'total' => $reservations->count(),
-            'active' => $reservations->where('status', Reservation::STATUS_RESERVED)->count(),
+            'active' => $reservations->filter(fn($r) => $r->isActive())->count(),
+            'pending_approval' => $reservations->where('status', Reservation::STATUS_PENDING_APPROVAL)->count(),
+            'awaiting_schedule' => $reservations->where('status', Reservation::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL)->count(),
+            'approved' => $reservations->where('status', Reservation::STATUS_APPROVED)->count(),
+            'ready_for_pickup' => $reservations->where('status', Reservation::STATUS_READY_FOR_PICKUP)->count(),
             'completed' => $reservations->where('status', Reservation::STATUS_COMPLETED)->count(),
-            'cancelled' => $reservations->where('status', Reservation::STATUS_CANCELLED)->count(),
+            'cancelled' => $reservations->whereIn('status', [Reservation::STATUS_CANCELLED, Reservation::STATUS_REJECTED])->count(),
         ];
 
         return view('reservations.index', compact('reservations', 'stats'));
@@ -329,22 +639,57 @@ class ReservationController extends Controller
     {
         $user = auth()->user();
 
-        // Get all food IDs belonging to this provider
         $foodIds = Food::where('user_id', $user->id)->pluck('id');
 
         $reservations = Reservation::whereIn('food_id', $foodIds)
-            ->with(['user', 'food'])
+            ->with(['user', 'food', 'payment'])
             ->latest('reserved_at')
             ->get();
 
         $stats = [
-            'total' => $reservations->count(),
-            'active' => $reservations->where('status', Reservation::STATUS_RESERVED)->count(),
-            'completed' => $reservations->where('status', Reservation::STATUS_COMPLETED)->count(),
-            'cancelled' => $reservations->where('status', Reservation::STATUS_CANCELLED)->count(),
+            'total' => Reservation::whereIn('food_id', $foodIds)->count(),
+            'active' => Reservation::whereIn('food_id', $foodIds)
+                ->whereIn('status', Reservation::ACTIVE_STATUSES)
+                ->count(),
+            'completed' => Reservation::whereIn('food_id', $foodIds)
+                ->where('status', Reservation::STATUS_COMPLETED)
+                ->count(),
+            'cancelled' => Reservation::whereIn('food_id', $foodIds)
+                ->whereIn('status', [Reservation::STATUS_CANCELLED, Reservation::STATUS_REJECTED])
+                ->count(),
         ];
 
-        return view('reservations.provider', compact('reservations', 'stats'));
+        $ngoRequests = FoodRequest::whereIn('food_id', $foodIds)
+            ->with(['food', 'user'])
+            ->latest()
+            ->get();
+
+        $ngoStats = [
+            'total' => FoodRequest::whereIn('food_id', $foodIds)->count(),
+            'active' => FoodRequest::whereIn('food_id', $foodIds)
+                ->whereIn('status', FoodRequest::ACTIVE_STATUSES)
+                ->count(),
+            'pending' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('status', FoodRequest::STATUS_PENDING)
+                ->count(),
+            'awaiting_schedule' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('status', FoodRequest::STATUS_AWAITING_NGO_SCHEDULE_APPROVAL)
+                ->count(),
+            'approved' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('status', FoodRequest::STATUS_APPROVED)
+                ->count(),
+            'ready_for_pickup' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('status', FoodRequest::STATUS_READY_FOR_PICKUP)
+                ->count(),
+            'completed' => FoodRequest::whereIn('food_id', $foodIds)
+                ->where('status', FoodRequest::STATUS_COMPLETED)
+                ->count(),
+            'cancelled' => FoodRequest::whereIn('food_id', $foodIds)
+                ->whereIn('status', [FoodRequest::STATUS_REJECTED, FoodRequest::STATUS_CANCELLED])
+                ->count(),
+        ];
+
+        return view('reservations.provider', compact('reservations', 'stats', 'ngoRequests', 'ngoStats'));
     }
 
     /**

@@ -11,36 +11,68 @@ class Reservation extends Model
 
     /**
      * Reservation status constants.
+     * Legacy STATUS_RESERVED is retained for backward compatibility with historical records.
      */
-    const STATUS_RESERVED = 'reserved';
+    const STATUS_PENDING_APPROVAL = 'pending_approval';
+    const STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL = 'awaiting_customer_schedule_approval';
+    const STATUS_APPROVED = 'approved';
+    const STATUS_READY_FOR_PICKUP = 'ready_for_pickup';
     const STATUS_COMPLETED = 'completed';
     const STATUS_CANCELLED = 'cancelled';
+    const STATUS_REJECTED = 'rejected';
+    const STATUS_RESERVED = 'reserved';
+
+    const PAYMENT_METHOD_SSLCOMMERZ = 'sslcommerz';
+    const PAYMENT_METHOD_COD = 'cod';
+    const PAYMENT_METHOD_FREE = 'free';
+
+    const ACTIVE_STATUSES = [
+        self::STATUS_PENDING_APPROVAL,
+        self::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+        self::STATUS_APPROVED,
+        self::STATUS_READY_FOR_PICKUP,
+        self::STATUS_RESERVED,
+    ];
 
     protected $fillable = [
         'user_id',
         'food_id',
         'quantity',
+        'stock_deducted',
         'status',
         'payment_status',
+        'payment_method',
         'payment_id',
         'preferred_pickup_date',
         'preferred_pickup_time',
+        'proposed_pickup_date',
+        'proposed_pickup_time',
         'approved_pickup_date',
         'approved_pickup_time',
         'pickup_schedule_status',
+        'schedule_proposed_at',
         'reserved_at',
+        'approved_at',
+        'ready_at',
         'completed_at',
         'cancelled_at',
+        'rejected_at',
         'notes',
     ];
 
     protected $casts = [
         'reserved_at' => 'datetime',
+        'approved_at' => 'datetime',
+        'ready_at' => 'datetime',
         'completed_at' => 'datetime',
         'cancelled_at' => 'datetime',
+        'rejected_at' => 'datetime',
+        'schedule_proposed_at' => 'datetime',
         'preferred_pickup_date' => 'date',
+        'proposed_pickup_date' => 'date',
         'approved_pickup_date' => 'date',
         'quantity' => 'integer',
+        'stock_deducted' => 'boolean',
     ];
 
     // ─── Relationships ───────────────────────────────────────
@@ -85,11 +117,11 @@ class Reservation extends Model
     // ─── Scopes ──────────────────────────────────────────────
 
     /**
-     * Scope to only active (reserved) reservations.
+     * Scope to only active reservations across the lifecycle.
      */
     public function scopeActive($query)
     {
-        return $query->where('status', self::STATUS_RESERVED);
+        return $query->whereIn('status', self::ACTIVE_STATUSES);
     }
 
     /**
@@ -102,9 +134,34 @@ class Reservation extends Model
 
     // ─── Status Helpers ──────────────────────────────────────
 
+    public function isPendingApproval(): bool
+    {
+        return $this->status === self::STATUS_PENDING_APPROVAL;
+    }
+
+    public function isAwaitingCustomerScheduleApproval(): bool
+    {
+        return $this->status === self::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL;
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === self::STATUS_APPROVED;
+    }
+
+    public function isReadyForPickup(): bool
+    {
+        return $this->status === self::STATUS_READY_FOR_PICKUP;
+    }
+
     public function isReserved(): bool
     {
         return $this->status === self::STATUS_RESERVED;
+    }
+
+    public function isActive(): bool
+    {
+        return in_array($this->status, self::ACTIVE_STATUSES, true);
     }
 
     public function isCompleted(): bool
@@ -117,20 +174,129 @@ class Reservation extends Model
         return $this->status === self::STATUS_CANCELLED;
     }
 
-    /**
-     * A reservation can only be cancelled if it is currently reserved.
-     */
-    public function canBeCancelled(): bool
+    public function isRejected(): bool
     {
-        return $this->isReserved();
+        return $this->status === self::STATUS_REJECTED;
+    }
+
+    public function getStatusLabelAttribute(): string
+    {
+        return match ($this->status) {
+            self::STATUS_PENDING_APPROVAL => 'Pending Provider Approval',
+            self::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL => 'Awaiting Your Meetup Time Approval',
+            self::STATUS_APPROVED => 'Approved',
+            self::STATUS_READY_FOR_PICKUP => 'Ready for Pickup',
+            self::STATUS_COMPLETED => 'Completed',
+            self::STATUS_CANCELLED => 'Cancelled',
+            self::STATUS_REJECTED => 'Rejected',
+            self::STATUS_RESERVED => 'Reserved',
+            default => ucfirst(str_replace('_', ' ', (string) $this->status)),
+        };
+    }
+
+    public function canProposeScheduleChange(): bool
+    {
+        return in_array($this->status, [
+            self::STATUS_PENDING_APPROVAL,
+            self::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+            self::STATUS_RESERVED,
+        ], true);
+    }
+
+    public function canBeApproved(): bool
+    {
+        return in_array($this->status, [self::STATUS_PENDING_APPROVAL, self::STATUS_RESERVED], true);
+    }
+
+    public function canBeRejected(): bool
+    {
+        return in_array($this->status, [
+            self::STATUS_PENDING_APPROVAL,
+            self::STATUS_AWAITING_CUSTOMER_SCHEDULE_APPROVAL,
+            self::STATUS_APPROVED,
+            self::STATUS_RESERVED,
+        ], true);
+    }
+
+    public function canBeMarkedReadyForPickup(): bool
+    {
+        return in_array($this->status, [self::STATUS_APPROVED, self::STATUS_RESERVED], true);
     }
 
     /**
-     * A reservation can only be completed if it is currently reserved.
+     * Payment method helpers (kept separate from reservation lifecycle status).
+     */
+    public function isCashOnDelivery(): bool
+    {
+        return $this->payment_method === self::PAYMENT_METHOD_COD;
+    }
+
+    public function canCustomerChoosePayment(?Food $food = null): bool
+    {
+        $food = $food ?? $this->food;
+        if (!$food || $food->donation_status || (float) $food->price <= 0) {
+            return false;
+        }
+
+        if (!in_array($this->status, [self::STATUS_APPROVED, self::STATUS_READY_FOR_PICKUP], true)) {
+            return false;
+        }
+
+        return $this->payment_status !== 'paid';
+    }
+
+    public function hasSatisfiedPaymentCondition(?Food $food = null): bool
+    {
+        $food = $food ?? $this->food;
+        if (!$food || $food->donation_status || (float) $food->price <= 0 || $this->payment_status === 'not_required') {
+            return true;
+        }
+
+        if ($this->payment_status === 'paid') {
+            return true;
+        }
+
+        if ($this->isCashOnDelivery()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * A reservation can only be cancelled if it is currently active.
+     */
+    public function canBeCancelled(): bool
+    {
+        return $this->isActive();
+    }
+
+    /**
+     * Check whether the scheduled pickup date & time has already passed.
+     */
+    public function hasPickupTimePassed(): bool
+    {
+        $date = $this->approved_pickup_date ?? $this->proposed_pickup_date ?? $this->preferred_pickup_date;
+        $time = $this->approved_pickup_time ?? $this->proposed_pickup_time ?? $this->preferred_pickup_time;
+
+        if (!$date) {
+            return false;
+        }
+
+        try {
+            $dateTimeStr = $date->format('Y-m-d') . ' ' . ($time ?: '23:59:59');
+            return \Carbon\Carbon::parse($dateTimeStr)->isPast();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * A reservation can only be completed once approved (or ready/reserved) AND payment condition is satisfied.
      */
     public function canBeCompleted(): bool
     {
-        return $this->isReserved();
+        return in_array($this->status, [self::STATUS_APPROVED, self::STATUS_READY_FOR_PICKUP, self::STATUS_RESERVED], true);
     }
 
     // ─── Pickup Schedule Helpers ─────────────────────────────
@@ -160,6 +326,19 @@ class Reservation extends Model
         return trim("{$dateStr} {$timeStr}");
     }
 
+    public function getFormattedProposedScheduleAttribute(): ?string
+    {
+        $date = $this->proposed_pickup_date ?? ($this->isScheduleAdjusted() ? $this->approved_pickup_date : null);
+        $time = $this->proposed_pickup_time ?? ($this->isScheduleAdjusted() ? $this->approved_pickup_time : null);
+
+        if (!$date) {
+            return null;
+        }
+        $dateStr = $date->format('M d, Y');
+        $timeStr = $time ? \Carbon\Carbon::parse($time)->format('g:i A') : '';
+        return trim("{$dateStr} {$timeStr}");
+    }
+
     public function getFormattedApprovedScheduleAttribute(): ?string
     {
         if (!$this->approved_pickup_date) {
@@ -168,5 +347,10 @@ class Reservation extends Model
         $dateStr = $this->approved_pickup_date->format('M d, Y');
         $timeStr = $this->approved_pickup_time ? \Carbon\Carbon::parse($this->approved_pickup_time)->format('g:i A') : '';
         return trim("{$dateStr} {$timeStr}");
+    }
+
+    public function getScheduleProposalTokenAttribute(): ?string
+    {
+        return $this->schedule_proposed_at?->format('Y-m-d H:i:s');
     }
 }

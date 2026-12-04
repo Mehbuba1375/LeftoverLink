@@ -246,9 +246,11 @@ class CommonAndMemberOneTest extends TestCase
         $this->assertEquals(0.0, $food->average_rating);
         $this->assertEquals(0, $food->reviews_count);
 
-        // 2. First consumer reserves food, provider completes pickup, consumer submits 5-star review
+        // 2. First consumer reserves food, provider approves, consumer selects Cash on Delivery, provider completes pickup, consumer submits 5-star review
         $this->actingAs($consumerA)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $resA = \App\Models\Reservation::where('user_id', $consumerA->id)->first();
+        $this->actingAs($provider)->post('/reservations/' . $resA->id . '/approve');
+        $this->actingAs($consumerA)->post('/reservations/' . $resA->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $resA->id . '/complete');
 
         $responseA = $this->actingAs($consumerA)->post('/foods/' . $food->id . '/reviews', [
@@ -261,9 +263,11 @@ class CommonAndMemberOneTest extends TestCase
         $this->assertEquals(5.0, $food->fresh()->average_rating);
         $this->assertEquals(1, $food->fresh()->reviews_count);
 
-        // 3. Second consumer reserves food, provider completes pickup, submits 3-star review (Average: (5 + 3) / 2 = 4.0)
+        // 3. Second consumer reserves food, provider approves, consumer selects Cash on Delivery, provider completes pickup, submits 3-star review (Average: (5 + 3) / 2 = 4.0)
         $this->actingAs($consumerB)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $resB = \App\Models\Reservation::where('user_id', $consumerB->id)->first();
+        $this->actingAs($provider)->post('/reservations/' . $resB->id . '/approve');
+        $this->actingAs($consumerB)->post('/reservations/' . $resB->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $resB->id . '/complete');
 
         $responseB = $this->actingAs($consumerB)->post('/foods/' . $food->id . '/reviews', [
@@ -461,17 +465,17 @@ class CommonAndMemberOneTest extends TestCase
         $reserveRes = $this->actingAs($ngoUser)->post('/foods/' . $food->id . '/reserve', [
             'quantity' => 3,
         ]);
-        $reserveRes->assertRedirect('/reservations');
+        $reserveRes->assertRedirect(route('reservations.history_dashboard'));
 
         // Verify stock decrements to 7
         $this->assertEquals(7, $food->fresh()->quantity);
 
-        // Verify reservation is stored in database
+        // Verify reservation is stored in database with pending_approval status
         $this->assertDatabaseHas('reservations', [
             'user_id' => $ngoUser->id,
             'food_id' => $food->id,
             'quantity' => 3,
-            'status' => 'reserved',
+            'status' => 'pending_approval',
         ]);
 
         // Test 2: NGO Reservation History displays active reservation
@@ -479,8 +483,10 @@ class CommonAndMemberOneTest extends TestCase
         $historyRes->assertStatus(200)
                    ->assertSee('Fresh Apple Baskets');
 
-        // Test 3: Provider updates NGO reservation status to Completed
+        // Test 3: Provider approves NGO reservation -> NGO selects Cash on Delivery -> Provider marks Completed
         $reservation = \App\Models\Reservation::where('user_id', $ngoUser->id)->first();
+        $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/approve')->assertRedirect();
+        $this->actingAs($ngoUser)->post('/reservations/' . $reservation->id . '/cash-on-delivery')->assertRedirect();
         $compRes = $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/complete');
         $compRes->assertRedirect();
 
@@ -531,20 +537,22 @@ class CommonAndMemberOneTest extends TestCase
         // Consumer reserves Food B (Provider B's listing)
         $this->actingAs($consumer)->post('/foods/' . $foodB->id . '/reserve', ['quantity' => 3]);
 
-        // Test Provider A Dashboard: sees reservation for Food A, but NOT Food B
-        $dashA = $this->actingAs($providerA)->get('/provider/dashboard');
+        // Test Provider A Reservations Page: sees reservation for Food A, but NOT Food B
+        $dashA = $this->actingAs($providerA)->get('/provider/reservations');
         $dashA->assertStatus(200)
               ->assertSee('Provider A Special Lasagna')
               ->assertDontSee('Provider B Tasty Burger');
 
-        // Test Provider B Dashboard: sees reservation for Food B, but NOT Food A
-        $dashB = $this->actingAs($providerB)->get('/provider/dashboard');
+        // Test Provider B Reservations Page: sees reservation for Food B, but NOT Food A
+        $dashB = $this->actingAs($providerB)->get('/provider/reservations');
         $dashB->assertStatus(200)
               ->assertSee('Provider B Tasty Burger')
               ->assertDontSee('Provider A Special Lasagna');
 
-        // Provider A marks Consumer reservation for Food A as Completed
+        // Provider A marks Consumer reservation for Food A as Completed after approval and COD selection
         $resA = \App\Models\Reservation::where('food_id', $foodA->id)->first();
+        $this->actingAs($providerA)->post('/reservations/' . $resA->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $resA->id . '/cash-on-delivery');
         $completeResA = $this->actingAs($providerA)->post('/reservations/' . $resA->id . '/complete');
         $completeResA->assertRedirect();
         $this->assertEquals('completed', $resA->fresh()->status);
@@ -558,7 +566,9 @@ class CommonAndMemberOneTest extends TestCase
         $this->actingAs($providerB)->post('/foods/' . $foodA->id . '/reserve', ['quantity' => 1]);
         $resB = \App\Models\Reservation::where('user_id', $providerB->id)->first();
 
-        // Provider A marks Provider B's reservation as Completed
+        // Provider A marks Provider B's reservation as Completed after approval and COD selection
+        $this->actingAs($providerA)->post('/reservations/' . $resB->id . '/approve');
+        $this->actingAs($providerB)->post('/reservations/' . $resB->id . '/cash-on-delivery');
         $completeResB = $this->actingAs($providerA)->post('/reservations/' . $resB->id . '/complete');
         $completeResB->assertRedirect();
         $this->assertEquals('completed', $resB->fresh()->status);
@@ -595,9 +605,9 @@ class CommonAndMemberOneTest extends TestCase
         // 2. Consumer reserves food
         $this->actingAs($consumer)->post('/foods/' . $food->id . '/reserve', ['quantity' => 2]);
         $reservation = \App\Models\Reservation::where('user_id', $consumer->id)->first();
-        $this->assertEquals('reserved', $reservation->status);
+        $this->assertEquals('pending_approval', $reservation->status);
 
-        // 3. Test 1: Consumer CANNOT review while reservation is still 'reserved'
+        // 3. Test 1: Consumer CANNOT review while reservation is still active
         $earlyReview = $this->actingAs($consumer)->post('/foods/' . $food->id . '/reviews', [
             'rating' => 5,
             'comment' => 'Too early!',
@@ -606,7 +616,9 @@ class CommonAndMemberOneTest extends TestCase
         $earlyReview->assertSessionHas('error');
         $this->assertEquals(0, \App\Models\Review::count());
 
-        // 4. Provider marks reservation as Completed
+        // 4. Provider approves, consumer chooses COD, provider transitions reservation to Completed
+        $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $reservation->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/complete');
         $this->assertEquals('completed', $reservation->fresh()->status);
 
@@ -646,6 +658,8 @@ class CommonAndMemberOneTest extends TestCase
         $consumer3 = User::factory()->create(['role' => 'consumer']);
         $this->actingAs($consumer3)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $res3 = \App\Models\Reservation::where('user_id', $consumer3->id)->first();
+        $this->actingAs($provider)->post('/reservations/' . $res3->id . '/approve');
+        $this->actingAs($consumer3)->post('/reservations/' . $res3->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $res3->id . '/complete');
 
         $this->actingAs($consumer3)->post('/foods/' . $food->id . '/reviews', [
@@ -658,8 +672,8 @@ class CommonAndMemberOneTest extends TestCase
         $this->assertEquals(4.0, $provider->fresh()->average_rating);
         $this->assertEquals(2, $provider->fresh()->reviews_count);
 
-        // 9. Test 6: Provider dashboard displays customer feedback
-        $dashRes = $this->actingAs($provider)->get('/provider/dashboard');
+        // 9. Test 6: Provider reviews page displays customer feedback
+        $dashRes = $this->actingAs($provider)->get(route('provider.reviews'));
         $dashRes->assertStatus(200)
                 ->assertSee('Customer Reviews')
                 ->assertSee('Amazing pizza and great pickup experience!')
@@ -686,7 +700,9 @@ class CommonAndMemberOneTest extends TestCase
         $this->actingAs($consumer)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $res1 = \App\Models\Reservation::where('user_id', $consumer->id)->latest()->first();
 
-        // Provider completes first reservation
+        // Provider completes first reservation after COD selection
+        $this->actingAs($provider)->post('/reservations/' . $res1->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $res1->id . '/cash-on-delivery');
         $complete1 = $this->actingAs($provider)->post('/reservations/' . $res1->id . '/complete');
         $complete1->assertRedirect();
         $this->assertEquals('completed', $res1->fresh()->status);
@@ -698,6 +714,8 @@ class CommonAndMemberOneTest extends TestCase
         $this->assertNotEquals($res1->id, $res2->id);
 
         // Provider completes second reservation without UniqueConstraintViolationException
+        $this->actingAs($provider)->post('/reservations/' . $res2->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $res2->id . '/cash-on-delivery');
         $complete2 = $this->actingAs($provider)->post('/reservations/' . $res2->id . '/complete');
         $complete2->assertRedirect();
         $this->assertEquals('completed', $res2->fresh()->status);
@@ -727,9 +745,11 @@ class CommonAndMemberOneTest extends TestCase
             'donation_status' => false,
         ]);
 
-        // Purchase #1: Consumer reserves and Provider completes
+        // Purchase #1: Consumer reserves, Provider approves, Consumer picks COD, Provider completes
         $this->actingAs($consumer)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $res1 = \App\Models\Reservation::where('user_id', $consumer->id)->latest('id')->first();
+        $this->actingAs($provider)->post('/reservations/' . $res1->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $res1->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $res1->id . '/complete');
 
         // Review #1 submitted for Purchase #1 (5 stars)
@@ -740,9 +760,11 @@ class CommonAndMemberOneTest extends TestCase
         ]);
         $rev1Res->assertSessionHas('success');
 
-        // Purchase #2: SAME Consumer reserves SAME Food AGAIN and Provider completes
+        // Purchase #2: SAME Consumer reserves SAME Food AGAIN, approves/COD, and Provider completes
         $this->actingAs($consumer)->post('/foods/' . $food->id . '/reserve', ['quantity' => 1]);
         $res2 = \App\Models\Reservation::where('user_id', $consumer->id)->latest('id')->first();
+        $this->actingAs($provider)->post('/reservations/' . $res2->id . '/approve');
+        $this->actingAs($consumer)->post('/reservations/' . $res2->id . '/cash-on-delivery');
         $this->actingAs($provider)->post('/reservations/' . $res2->id . '/complete');
 
         // Purchase #2 has NO review attached initially
@@ -804,24 +826,16 @@ class CommonAndMemberOneTest extends TestCase
             'preferred_pickup_date' => $futureDate,
             'preferred_pickup_time' => '11:30',
         ]);
-        $validRes->assertRedirect('/reservations');
+        $validRes->assertRedirect(route('reservations.history_dashboard'));
 
         $reservation = \App\Models\Reservation::where('user_id', $consumer->id)->first();
         $this->assertNotNull($reservation);
         $this->assertEquals($futureDate, $reservation->preferred_pickup_date->format('Y-m-d'));
         $this->assertEquals('11:30', \Carbon\Carbon::parse($reservation->preferred_pickup_time)->format('H:i'));
         $this->assertEquals('pending', $reservation->pickup_schedule_status);
-        $this->assertEquals('reserved', $reservation->status);
+        $this->assertEquals('pending_approval', $reservation->status);
 
-        // Test 3: Provider approves requested schedule
-        $approveRes = $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/approve-schedule');
-        $approveRes->assertRedirect();
-
-        $reservation->refresh();
-        $this->assertEquals('approved', $reservation->pickup_schedule_status);
-        $this->assertEquals('reserved', $reservation->status); // Remains reserved
-
-        // Test 4: Provider adjusts schedule to another valid date & time (13:00 / 1:00 PM)
+        // Test 3: Provider proposes a different meetup time BEFORE approval -> moves to awaiting_customer_schedule_approval
         $adjustedDate = now()->addDays(3)->format('Y-m-d');
         $adjustRes = $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/adjust-schedule', [
             'adjusted_pickup_date' => $adjustedDate,
@@ -831,11 +845,29 @@ class CommonAndMemberOneTest extends TestCase
 
         $reservation->refresh();
         $this->assertEquals('adjusted', $reservation->pickup_schedule_status);
+        $this->assertEquals($adjustedDate, $reservation->proposed_pickup_date->format('Y-m-d'));
+        $this->assertEquals('13:00', \Carbon\Carbon::parse($reservation->proposed_pickup_time)->format('H:i'));
+        $this->assertEquals('awaiting_customer_schedule_approval', $reservation->status);
+
+        // Provider cannot bypass customer confirmation after changing meetup time
+        $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/approve')->assertSessionHas('error');
+        $this->assertEquals('awaiting_customer_schedule_approval', $reservation->fresh()->status);
+
+        // Test 4: Customer accepts proposed meetup time -> reservation becomes approved with final agreed schedule
+        $this->actingAs($consumer)->post('/reservations/' . $reservation->id . '/accept-schedule', [
+            'schedule_proposed_at' => $reservation->schedule_proposal_token,
+        ])->assertSessionHas('success');
+
+        $reservation->refresh();
+        $this->assertEquals('approved', $reservation->status);
+        $this->assertEquals('approved', $reservation->pickup_schedule_status);
         $this->assertEquals($adjustedDate, $reservation->approved_pickup_date->format('Y-m-d'));
         $this->assertEquals('13:00', \Carbon\Carbon::parse($reservation->approved_pickup_time)->format('H:i'));
-        $this->assertEquals('reserved', $reservation->status); // Remains reserved
+        // Original preferred schedule stays intact
+        $this->assertEquals($futureDate, $reservation->preferred_pickup_date->format('Y-m-d'));
 
-        // Test 5: Mark completed still functions correctly
+        // Test 5: Customer chooses Cash on Delivery -> Provider marks completed
+        $this->actingAs($consumer)->post('/reservations/' . $reservation->id . '/cash-on-delivery')->assertSessionHas('success');
         $completeRes = $this->actingAs($provider)->post('/reservations/' . $reservation->id . '/complete');
         $completeRes->assertRedirect();
         $this->assertEquals('completed', $reservation->fresh()->status);

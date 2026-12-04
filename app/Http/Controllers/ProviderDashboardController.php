@@ -42,12 +42,32 @@ class ProviderDashboardController extends Controller
             'ngo_requests_total' => $ngoRequests->count(),
             'ngo_requests_pending' => $ngoRequests->where('status', \App\Models\FoodRequest::STATUS_PENDING)->count(),
             'reservations_total' => $incomingReservations->count(),
-            'reservations_active' => $incomingReservations->where('status', \App\Models\Reservation::STATUS_RESERVED)->count(),
+            'reservations_active' => $incomingReservations->whereIn('status', \App\Models\Reservation::ACTIVE_STATUSES)->count(),
             'average_rating' => $user->average_rating,
             'reviews_count' => $user->reviews_count,
         ];
 
         return view('provider.dashboard', compact('listings', 'stats', 'ngoRequests', 'incomingReservations', 'reviews'));
+    }
+
+    /**
+     * Show reviews received on the logged-in food provider's listings.
+     */
+    public function reviews()
+    {
+        $user = auth()->user();
+
+        $reviews = $user->reviewsReceived()
+            ->with(['user', 'food'])
+            ->latest()
+            ->get();
+
+        $stats = [
+            'average_rating' => $user->average_rating,
+            'reviews_count' => $user->reviews_count,
+        ];
+
+        return view('provider.reviews', compact('reviews', 'stats'));
     }
 
     /**

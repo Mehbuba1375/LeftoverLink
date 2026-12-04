@@ -14,25 +14,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::middleware('auth')->group(function () {
-
-    // Consumer: Reserve a food item
+    // Legacy endpoint alias preserved without conflicting with web.php route names so route caching works.
     Route::post('/reservations/{food}', [ReservationController::class, 'store'])
-        ->name('reservations.store');
-
-    // Consumer: View reservation history
-    Route::get('/reservations', [ReservationController::class, 'consumerHistory'])
-        ->name('reservations.index');
-
-    // Consumer: Cancel a reservation
-    Route::patch('/reservations/{reservation}/cancel', [ReservationController::class, 'cancel'])
-        ->name('reservations.cancel');
-
-    // Provider/Admin: Mark reservation as completed
-    Route::patch('/reservations/{reservation}/complete', [ReservationController::class, 'complete'])
-        ->name('reservations.complete');
-
-    // Provider: View incoming reservations on their food items
-    Route::middleware('role:food_provider,admin')
-        ->get('/provider/reservations', [ReservationController::class, 'providerReservations'])
-        ->name('provider.reservations');
+        ->name('reservations.store.legacy');
 });
