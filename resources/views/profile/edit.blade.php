@@ -24,8 +24,8 @@
             <!-- Avatar -->
             <div class="flex items-center gap-5 p-4 rounded-xl bg-[#F5F5F5]">
                 <div class="w-16 h-16 rounded-full bg-[#2E7D32] text-white flex items-center justify-center font-bold text-xl overflow-hidden shrink-0">
-                    @if($user->profile_photo)
-                        <img src="{{ asset('storage/' . $user->profile_photo) }}" alt="Avatar" class="w-full h-full object-cover">
+                    @if($user->profile_photo_url)
+                        <img src="{{ $user->profile_photo_url }}" alt="Avatar" class="w-full h-full object-cover">
                     @else
                         {{ strtoupper(substr($user->name, 0, 1)) }}
                     @endif

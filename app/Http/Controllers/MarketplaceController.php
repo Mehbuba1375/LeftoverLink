@@ -295,7 +295,7 @@ class MarketplaceController extends Controller
             'provider' => [
                 'id' => $providerUser->id,
                 'name' => $providerUser->name,
-                'profile_photo_url' => $providerUser->profile_photo ? asset('storage/' . $providerUser->profile_photo) : null,
+                'profile_photo_url' => $providerUser->profile_photo_url,
                 'address' => $providerUser->address,
                 'latitude' => $pLat,
                 'longitude' => $pLng,

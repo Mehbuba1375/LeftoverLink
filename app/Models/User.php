@@ -90,6 +90,22 @@ class User extends Authenticatable
         return $this->reviewsReceived()->count();
     }
 
+    /**
+     * Resolve profile photo URL cleanly for both Cloudinary HTTPS URLs and legacy local storage paths.
+     */
+    public function getProfilePhotoUrlAttribute(): ?string
+    {
+        if (!$this->profile_photo) {
+            return null;
+        }
+
+        if (str_starts_with($this->profile_photo, 'http://') || str_starts_with($this->profile_photo, 'https://')) {
+            return $this->profile_photo;
+        }
+
+        return asset('storage/' . ltrim($this->profile_photo, '/'));
+    }
+
     public function isConsumer(): bool
     {
         return $this->role === 'consumer';

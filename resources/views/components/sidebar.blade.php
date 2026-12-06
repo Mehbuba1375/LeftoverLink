@@ -123,8 +123,8 @@
             @else
                 <a href="{{ route('profile.edit') }}" class="flex items-center gap-3 {{ $isProviderSidebar ? 'p-1.5' : 'p-2' }} rounded-2xl hover:bg-[#F5EED8] transition-colors group">
                     <div class="w-9 h-9 rounded-full bg-[#2E7D32] text-white flex items-center justify-center font-bold text-xs overflow-hidden shrink-0 shadow-xs">
-                        @if(auth()->user()->profile_photo)
-                            <img src="{{ asset('storage/' . auth()->user()->profile_photo) }}" alt="Avatar" class="w-full h-full object-cover">
+                        @if(auth()->user()->profile_photo_url)
+                            <img src="{{ auth()->user()->profile_photo_url }}" alt="Avatar" class="w-full h-full object-cover">
                         @else
                             {{ strtoupper(substr(auth()->user()->name, 0, 1)) }}
                         @endif
