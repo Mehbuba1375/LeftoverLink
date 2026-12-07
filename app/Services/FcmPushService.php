@@ -162,7 +162,7 @@ class FcmPushService
     }
 
     /**
-     * Resolve credential file path safely across local paths and Render /etc/secrets mounts.
+     * Resolve credential file path safely across local paths, runtime private copies, and Render /etc/secrets mounts.
      */
     protected static function resolveCredentialFilePath(string $path): ?string
     {
@@ -170,18 +170,24 @@ class FcmPushService
             return null;
         }
 
-        if (is_file($path)) {
-            return $path;
+        $basename = basename($path);
+        $candidates = array_values(array_unique(array_filter([
+            $path,
+            base_path($path),
+            storage_path('app/private/' . $basename),
+            '/etc/secrets/' . $basename,
+        ])));
+
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                return $candidate;
+            }
         }
 
-        $baseCandidate = base_path($path);
-        if (is_file($baseCandidate)) {
-            return $baseCandidate;
-        }
-
-        $secretCandidate = '/etc/secrets/' . basename($path);
-        if (is_file($secretCandidate)) {
-            return $secretCandidate;
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate)) {
+                return $candidate;
+            }
         }
 
         return null;
@@ -371,6 +377,8 @@ class FcmPushService
             $resolvedFile = self::resolveCredentialFilePath($cleanedCreds);
             if ($resolvedFile !== null && $resolvedFile !== $configuredCreds) {
                 config(['firebase.projects.app.credentials' => $resolvedFile]);
+                app()->forgetInstance('firebase.manager');
+                app()->forgetInstance('firebase.messaging');
             }
         }
 

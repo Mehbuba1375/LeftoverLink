@@ -719,5 +719,34 @@ class ActivityNotificationsAndFcmTest extends TestCase
             ->assertSee('id="leftoverlink-main-content"', false)
             ->assertSee('isLiveDashboardPath', false)
             ->assertSee('syncLivePageData()', false);
+
+        // 4. Runtime private storage fallback resolves Render Secret File copy safely and start.sh prepares 0400 www-data copy
+        $runtimeCopyPath = storage_path('app/private/test-runtime-firebase-creds.json');
+        @mkdir(dirname($runtimeCopyPath), 0775, true);
+        file_put_contents($runtimeCopyPath, json_encode([
+            'type' => 'service_account',
+            'project_id' => 'leftoverlink-f77e7',
+            'private_key' => "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n",
+            'client_email' => 'firebase-adminsdk@leftoverlink-f77e7.iam.gserviceaccount.com',
+        ]));
+
+        try {
+            config([
+                'firebase.web.project_id' => 'leftoverlink-f77e7',
+                'firebase.projects.app.credentials' => '/etc/secrets/test-runtime-firebase-creds.json',
+            ]);
+            $fallbackDiag = FcmPushService::serverCredentialDiagnostics();
+            $this->assertTrue($fallbackDiag['valid']);
+            $this->assertTrue($fallbackDiag['project_id_matches_web']);
+            $this->assertSame('ok', $fallbackDiag['reason']);
+        } finally {
+            @unlink($runtimeCopyPath);
+        }
+
+        $startSh = file_get_contents(base_path('docker/start.sh'));
+        $this->assertIsString($startSh);
+        $this->assertStringContainsString('/etc/secrets/*', $startSh);
+        $this->assertStringContainsString('chown www-data:www-data "$RUNTIME_FIREBASE_CREDENTIALS"', $startSh);
+        $this->assertStringContainsString('chmod 400 "$RUNTIME_FIREBASE_CREDENTIALS"', $startSh);
     }
 }

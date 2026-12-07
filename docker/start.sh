@@ -43,6 +43,27 @@ if [ -z "${APP_KEY:-}" ]; then
     echo "WARNING: APP_KEY is empty. Set APP_KEY in Render environment variables." >&2
 fi
 
+# Copy read-only Render Secret File into non-public runtime storage owned by www-data (0400)
+# so Apache/PHP worker processes can read credentials without modifying /etc/secrets.
+RUNTIME_FIREBASE_CREDENTIALS=""
+RAW_FIREBASE_CREDENTIALS="${FIREBASE_CREDENTIALS:-${GOOGLE_APPLICATION_CREDENTIALS:-}}"
+CLEAN_FIREBASE_CREDENTIALS="$(printf '%s' "$RAW_FIREBASE_CREDENTIALS" | sed 's/^["'\'' ]*//; s/["'\'' ]*$//')"
+SECRET_SOURCE=""
+if [ -n "$CLEAN_FIREBASE_CREDENTIALS" ] && [ -f "$CLEAN_FIREBASE_CREDENTIALS" ]; then
+    case "$CLEAN_FIREBASE_CREDENTIALS" in
+        /etc/secrets/*) SECRET_SOURCE="$CLEAN_FIREBASE_CREDENTIALS" ;;
+    esac
+elif [ -f "/etc/secrets/firebase-credentials.json" ]; then
+    SECRET_SOURCE="/etc/secrets/firebase-credentials.json"
+fi
+
+if [ -n "$SECRET_SOURCE" ]; then
+    RUNTIME_FIREBASE_CREDENTIALS="/var/www/html/storage/app/private/$(basename "$SECRET_SOURCE")"
+    cp "$SECRET_SOURCE" "$RUNTIME_FIREBASE_CREDENTIALS"
+    export FIREBASE_CREDENTIALS="$RUNTIME_FIREBASE_CREDENTIALS"
+    echo "[start.sh] Prepared runtime Firebase credentials for www-data."
+fi
+
 # Rebuild Laravel production caches using runtime environment variables
 php artisan config:clear --no-interaction
 php artisan config:cache --no-interaction
@@ -52,5 +73,10 @@ php artisan view:cache --no-interaction
 # Ensure Apache worker processes (www-data) can write runtime caches and logs
 chown -R www-data:www-data storage bootstrap/cache
 chmod -R 775 storage bootstrap/cache
+
+if [ -n "$RUNTIME_FIREBASE_CREDENTIALS" ] && [ -f "$RUNTIME_FIREBASE_CREDENTIALS" ]; then
+    chown www-data:www-data "$RUNTIME_FIREBASE_CREDENTIALS"
+    chmod 400 "$RUNTIME_FIREBASE_CREDENTIALS"
+fi
 
 exec apache2-foreground
