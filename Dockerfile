@@ -91,7 +91,7 @@ RUN mkdir -p \
     && composer dump-autoload --no-dev --optimize --no-interaction \
     && php artisan package:discover --ansi \
     && rm -rf public/storage \
-    && php artisan storage:link --relative --force \
+    && php artisan storage:link --force \
     && chown -R www-data:www-data storage bootstrap/cache \
     && chmod -R 775 storage bootstrap/cache
 

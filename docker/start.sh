@@ -32,7 +32,7 @@ mkdir -p \
 # Ensure public/storage symlink exists cleanly
 if [ ! -L public/storage ]; then
     rm -rf public/storage
-    php artisan storage:link --relative --force
+    php artisan storage:link --force
 fi
 
 # Verify Apache configuration syntax before startup
