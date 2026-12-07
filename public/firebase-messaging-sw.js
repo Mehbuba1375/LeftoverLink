@@ -1,6 +1,14 @@
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
 
+self.addEventListener('install', () => {
+    self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+    event.waitUntil(self.clients.claim());
+});
+
 function getFirebaseConfigFromUrl() {
     try {
         const url = new URL(self.location.href);
@@ -12,14 +20,15 @@ function getFirebaseConfigFromUrl() {
         const appId = url.searchParams.get('appId') || '';
 
         if (apiKey && projectId && messagingSenderId && appId) {
-            return {
+            const cfg = {
                 apiKey,
-                authDomain,
                 projectId,
-                storageBucket,
                 messagingSenderId,
                 appId,
             };
+            if (authDomain) cfg.authDomain = authDomain;
+            if (storageBucket) cfg.storageBucket = storageBucket;
+            return cfg;
         }
     } catch (e) {
         // Ignore malformed URL parameters
@@ -53,12 +62,21 @@ if (config && typeof firebase !== 'undefined') {
 }
 
 self.addEventListener('notificationclick', (event) => {
-    if (event.notification && event.notification.data && event.notification.data.FCM_MSG) {
+    const fcmMsg = event.notification && event.notification.data ? event.notification.data.FCM_MSG : null;
+    if (fcmMsg && fcmMsg.fcmOptions && fcmMsg.fcmOptions.link) {
         return;
     }
 
     event.notification.close();
-    const targetUrl = (event.notification.data && event.notification.data.action_url) ? event.notification.data.action_url : '/';
+    const rawTarget = (event.notification.data && event.notification.data.action_url)
+        || (fcmMsg && fcmMsg.data && fcmMsg.data.action_url)
+        || '/';
+    let targetUrl = '/';
+    try {
+        targetUrl = new URL(rawTarget, self.location.origin).href;
+    } catch (e) {
+        targetUrl = new URL('/', self.location.origin).href;
+    }
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {

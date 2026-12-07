@@ -1161,9 +1161,10 @@
                     });
                     const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs.toString()}`, {
                         scope: '/',
+                        updateViaCache: 'none',
                     });
-                    await navigator.serviceWorker.ready;
-                    return registration;
+                    const readyRegistration = await navigator.serviceWorker.ready;
+                    return readyRegistration || registration;
                 }
 
                 async function syncTokenToServer(token, previousToken = null) {
@@ -1180,7 +1181,18 @@
                         },
                         body: JSON.stringify(payload),
                     });
-                    if (!res.ok) return null;
+                    if (!res.ok) {
+                        let errorMessage = `Failed to save browser notification token on the server (HTTP ${res.status}).`;
+                        try {
+                            const errBody = await res.json();
+                            if (errBody && errBody.message) {
+                                errorMessage = errBody.message;
+                            }
+                        } catch (e) {
+                            // Keep status-based fallback message
+                        }
+                        return { __error: true, status: res.status, message: errorMessage };
+                    }
                     const data = await res.json();
                     localStorage.setItem(STORAGE_KEY, token);
                     if (previousToken && previousToken !== token) {
@@ -1229,21 +1241,39 @@
                         const dedupSignature = `${tag}|${title}|${body}`;
 
                         if (shouldDisplayForegroundDesktopNotification(dedupSignature)) {
-                            try {
-                                const desktopNotif = new Notification(title, {
-                                    body,
-                                    tag,
-                                });
-                                desktopNotif.onclick = () => {
-                                    window.focus();
-                                    if (actionUrl) {
-                                        window.location.href = actionUrl;
+                            (async () => {
+                                try {
+                                    if ('serviceWorker' in navigator) {
+                                        const reg = await navigator.serviceWorker.ready;
+                                        if (reg && typeof reg.showNotification === 'function') {
+                                            await reg.showNotification(title, {
+                                                body,
+                                                tag,
+                                                data: { action_url: actionUrl },
+                                            });
+                                            return;
+                                        }
                                     }
-                                    desktopNotif.close();
-                                };
-                            } catch (e) {
-                                console.warn('Foreground desktop notification skipped:', e);
-                            }
+                                } catch (swErr) {
+                                    console.warn('ServiceWorker foreground notification fallback triggered:', swErr);
+                                }
+
+                                try {
+                                    const desktopNotif = new Notification(title, {
+                                        body,
+                                        tag,
+                                    });
+                                    desktopNotif.onclick = () => {
+                                        window.focus();
+                                        if (actionUrl) {
+                                            window.location.href = actionUrl;
+                                        }
+                                        desktopNotif.close();
+                                    };
+                                } catch (e) {
+                                    console.warn('Foreground desktop notification skipped:', e);
+                                }
+                            })();
                         }
                     });
                 }
@@ -1292,7 +1322,7 @@
                         const previousStoredToken = localStorage.getItem(STORAGE_KEY);
                         if (previousStoredToken && previousStoredToken !== currentToken && await isTokenOwnedByCurrentUser(previousStoredToken)) {
                             const updated = await syncTokenToServer(currentToken, previousStoredToken);
-                            if (updated) {
+                            if (updated && !updated.__error) {
                                 attachForegroundListener(messaging);
                                 const count = updated.active_devices_count ?? registeredTokenHashes.length;
                                 notifyFcmState(true, count);
@@ -1364,8 +1394,11 @@
                                 ? previousStoredToken
                                 : null;
                             const saved = await syncTokenToServer(token, previousToken);
-                            if (!saved) {
-                                return { ok: false, message: 'Failed to save browser notification token on the server.' };
+                            if (!saved || saved.__error) {
+                                return {
+                                    ok: false,
+                                    message: (saved && saved.message) ? saved.message : 'Failed to save browser notification token on the server.',
+                                };
                             }
                             const count = saved.active_devices_count ?? registeredTokenHashes.length;
                             notifyFcmState(true, count);

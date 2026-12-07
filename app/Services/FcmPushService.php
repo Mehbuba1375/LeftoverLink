@@ -116,9 +116,10 @@ class FcmPushService
 
         $messaging = $this->resolveMessaging();
         if (!$messaging) {
-            Log::info('[FcmPushService] Skipped push delivery — Firebase server credentials not configured.', [
+            Log::warning('[FcmPushService] Skipped push delivery — Firebase server credentials unavailable.', [
                 'user_id' => $recipient->id,
                 'type' => $type,
+                'credentials_configured' => self::hasServerCredentials(),
             ]);
             return false;
         }
@@ -134,14 +135,24 @@ class FcmPushService
                     'related_type' => (string) ($relatedType ?? ''),
                     'related_id' => (string) ($relatedId ?? ''),
                     'action_url' => $targetLink,
-                ])
-                ->withWebPushConfig(WebPushConfig::fromArray([
+                ]);
+
+            if ($httpsLink = self::resolveWebPushLink($actionUrl)) {
+                $message = $message->withWebPushConfig(WebPushConfig::fromArray([
                     'fcm_options' => [
-                        'link' => $targetLink,
+                        'link' => $httpsLink,
                     ],
                 ]));
+            }
 
             $report = $messaging->sendMulticast($message, $tokens);
+
+            Log::info('[FcmPushService] FCM multicast completed.', [
+                'user_id' => $recipient->id,
+                'type' => $type,
+                'success_count' => $report->successes()->count(),
+                'failure_count' => $report->failures()->count(),
+            ]);
 
             if ($report->hasFailures()) {
                 $failureReasons = [];
@@ -190,6 +201,23 @@ class FcmPushService
 
             return false;
         }
+    }
+
+    /**
+     * Resolve a valid HTTPS link for WebPush fcm_options.link (FCM HTTP v1 requires HTTPS).
+     */
+    protected static function resolveWebPushLink(?string $actionUrl): ?string
+    {
+        $candidate = trim((string) ($actionUrl ?? ''));
+        if ($candidate === '') {
+            $candidate = '/';
+        }
+
+        if (str_starts_with($candidate, '/')) {
+            $candidate = url($candidate);
+        }
+
+        return str_starts_with(strtolower($candidate), 'https://') ? $candidate : null;
     }
 
     /**

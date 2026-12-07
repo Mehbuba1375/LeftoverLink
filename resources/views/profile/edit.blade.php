@@ -228,7 +228,6 @@
                 if (res && res.ok) {
                     this.hasLocalToken = true;
                     this.devicesCount = res.activeDevicesCount ?? Math.max(1, this.devicesCount);
-                    this.statusMessage = 'Browser push notifications enabled for this device.';
                 } else {
                     this.statusError = (res && res.message) ? res.message : 'Unable to enable browser push notifications.';
                 }
@@ -263,9 +262,6 @@
                 <h2 class="text-base font-bold text-[#222222] flex items-center gap-2">
                     <i class="fa-solid fa-bell text-[#2E7D32]"></i> Browser Push Notifications
                 </h2>
-                <p x-show="supported && permission === 'granted' && hasLocalToken" x-cloak class="text-xs text-[#2E7D32] font-medium mt-1">
-                    Active on this browser. Your preference persists across logins.
-                </p>
                 <p x-show="supported && !hasLocalToken && devicesCount > 0 && permission !== 'denied'" x-cloak class="text-xs text-amber-700 font-medium mt-1">
                     Saved on your account (<span x-text="devicesCount"></span> <span x-text="devicesCount === 1 ? 'device' : 'devices'"></span>), but not yet activated on this browser.
                 </p>

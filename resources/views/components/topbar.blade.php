@@ -85,34 +85,100 @@
              x-data="{
                 open: false,
                 loading: false,
+                pollingInFlight: false,
+                pollStopped: false,
+                pollTimerId: null,
+                lastPolledAt: Date.now(),
+                isAuthenticated: {{ auth()->check() ? 'true' : 'false' }},
                 unreadCount: {{ (int) $initialUnreadCount }},
                 notifications: {{ \Illuminate\Support\Js::from($initialNotifications) }},
                 currentPage: 1,
                 hasMore: {{ $initialHasMore ? 'true' : 'false' }},
+                initNotifications() {
+                    window.addEventListener('leftoverlink-notification-received', () => {
+                        this.fetchNotifications(1, false, true);
+                    });
+
+                    if (!this.isAuthenticated) {
+                        return;
+                    }
+
+                    this.pollTimerId = window.setInterval(() => {
+                        if (!this.pollStopped && document.visibilityState === 'visible') {
+                            this.fetchNotifications(1, false, true);
+                        }
+                    }, 12000);
+
+                    document.addEventListener('visibilitychange', () => {
+                        if (!this.pollStopped && document.visibilityState === 'visible' && (Date.now() - this.lastPolledAt) >= 3000) {
+                            this.fetchNotifications(1, false, true);
+                        }
+                    });
+
+                    window.addEventListener('pagehide', () => {
+                        if (this.pollTimerId) {
+                            window.clearInterval(this.pollTimerId);
+                            this.pollTimerId = null;
+                        }
+                    });
+                },
                 async toggle() {
                     this.open = !this.open;
-                    if (this.open && {{ auth()->check() ? 'true' : 'false' }}) {
-                        await this.fetchNotifications(1, false);
+                    if (this.open && this.isAuthenticated) {
+                        await this.fetchNotifications(1, false, false);
                     }
                 },
-                async fetchNotifications(page = 1, append = false) {
-                    if (!{{ auth()->check() ? 'true' : 'false' }}) return;
-                    this.loading = true;
+                async fetchNotifications(page = 1, append = false, silent = false) {
+                    if (!this.isAuthenticated || this.pollStopped) return;
+                    if (silent && this.pollingInFlight) return;
+                    if (silent) {
+                        this.pollingInFlight = true;
+                    } else {
+                        this.loading = true;
+                    }
                     try {
                         const res = await fetch(`{{ route('notifications.index') }}?page=${page}`, {
                             headers: { 'Accept': 'application/json' }
                         });
+                        if (res.status === 401 || res.status === 419) {
+                            this.pollStopped = true;
+                            if (this.pollTimerId) {
+                                window.clearInterval(this.pollTimerId);
+                                this.pollTimerId = null;
+                            }
+                            return;
+                        }
                         if (!res.ok) return;
                         const payload = await res.json();
+                        this.lastPolledAt = Date.now();
                         this.unreadCount = payload.unread_count ?? 0;
-                        this.currentPage = payload.current_page ?? page;
-                        this.hasMore = Boolean(payload.has_more);
-                        const incoming = payload.notifications || [];
-                        this.notifications = append ? [...this.notifications, ...incoming] : incoming;
+                        const incoming = Array.isArray(payload.notifications) ? payload.notifications : [];
+
+                        if (append) {
+                            this.currentPage = payload.current_page ?? page;
+                            this.hasMore = Boolean(payload.has_more);
+                            const existingIds = new Set(this.notifications.map((n) => n.id));
+                            const uniqueIncoming = incoming.filter((n) => !existingIds.has(n.id));
+                            this.notifications = [...this.notifications, ...uniqueIncoming];
+                        } else if (this.open && this.currentPage > 1 && page === 1) {
+                            const incomingById = new Map(incoming.map((n) => [n.id, n]));
+                            const existingIds = new Set(this.notifications.map((n) => n.id));
+                            const brandNew = incoming.filter((n) => !existingIds.has(n.id));
+                            const updatedExisting = this.notifications.map((n) => incomingById.get(n.id) ?? n);
+                            this.notifications = [...brandNew, ...updatedExisting];
+                        } else {
+                            this.currentPage = payload.current_page ?? page;
+                            this.hasMore = Boolean(payload.has_more);
+                            this.notifications = incoming;
+                        }
                     } catch (e) {
                         console.error('Failed to fetch notifications:', e);
                     } finally {
-                        this.loading = false;
+                        if (silent) {
+                            this.pollingInFlight = false;
+                        } else {
+                            this.loading = false;
+                        }
                     }
                 },
                 async openNotification(item) {
@@ -160,7 +226,7 @@
                     }
                 }
              }"
-             x-init="window.addEventListener('leftoverlink-notification-received', () => fetchNotifications(1, false))"
+             x-init="initNotifications()"
              @click.outside="open = false"
              @keydown.escape.window="open = false">
 

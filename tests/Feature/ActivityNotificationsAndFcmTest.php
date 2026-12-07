@@ -541,4 +541,71 @@ class ActivityNotificationsAndFcmTest extends TestCase
             ->assertSee('Warm and delicious packaging!')
             ->assertSee('5.0 / 5.0');
     }
+
+    public function test_topbar_polling_profile_status_message_removals_and_https_webpush_link(): void
+    {
+        $consumer = User::factory()->create(['role' => 'consumer']);
+        FcmToken::create(['user_id' => $consumer->id, 'token' => 'poll-test-token']);
+
+        // 1. Authenticated pages include periodic in-app notification polling and visibility refresh
+        $this->actingAs($consumer)->get(route('marketplace.index'))
+            ->assertStatus(200)
+            ->assertSee('initNotifications()', false)
+            ->assertSee('visibilitychange', false)
+            ->assertSee(route('notifications.index'), false);
+
+        // 2. Profile page omits the two removed status messages while retaining push controls
+        $this->actingAs($consumer)->get(route('profile.edit'))
+            ->assertStatus(200)
+            ->assertSee('Browser Push Notifications')
+            ->assertSee('Enable Browser Notifications')
+            ->assertSee('Disable on This Browser')
+            ->assertSee('Registered devices:')
+            ->assertDontSee('Active on this browser. Your preference persists across logins.')
+            ->assertDontSee('Browser push notifications enabled for this device.');
+
+        // 3. FcmPushService attaches webpush.fcm_options.link only for HTTPS URLs and omits non-HTTPS links
+        $capturedPayloads = [];
+        $mockMessaging = Mockery::mock(Messaging::class);
+        $mockMessaging->shouldReceive('sendMulticast')
+            ->twice()
+            ->withArgs(function ($message) use (&$capturedPayloads) {
+                $capturedPayloads[] = json_decode(json_encode($message), true);
+                return true;
+            })
+            ->andReturn(MulticastSendReport::withItems([
+                \Kreait\Firebase\Messaging\SendReport::success(
+                    \Kreait\Firebase\Messaging\MessageTarget::with('token', 'poll-test-token'),
+                    ['name' => 'projects/demo/messages/3']
+                ),
+            ]));
+        $this->app->instance(Messaging::class, $mockMessaging);
+
+        $service = app(FcmPushService::class);
+        $service->sendToUser(
+            $consumer,
+            'Relative Link Test',
+            'Should omit non-HTTPS fcm_options.link.',
+            'test.relative',
+            null,
+            null,
+            '/reservations'
+        );
+        $service->sendToUser(
+            $consumer,
+            'HTTPS Link Test',
+            'Should include HTTPS fcm_options.link.',
+            'test.https',
+            null,
+            null,
+            'https://leftoverlink-4ckg.onrender.com/reservations'
+        );
+
+        $this->assertArrayNotHasKey('webpush', $capturedPayloads[0]);
+        $this->assertSame('/reservations', $capturedPayloads[0]['data']['action_url']);
+        $this->assertSame(
+            'https://leftoverlink-4ckg.onrender.com/reservations',
+            $capturedPayloads[1]['webpush']['fcm_options']['link'] ?? null
+        );
+    }
 }
