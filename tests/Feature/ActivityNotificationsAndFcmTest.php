@@ -325,6 +325,31 @@ class ActivityNotificationsAndFcmTest extends TestCase
         $this->assertDatabaseMissing('fcm_tokens', ['token' => 'device-token-2']);
         $this->assertDatabaseHas('fcm_tokens', ['token' => 'device-token-1', 'user_id' => $consumer->id]);
 
+        // Token rotation via previous_token replaces old token for same user without creating duplicates
+        FcmToken::create(['user_id' => $otherUser->id, 'token' => 'other-user-token']);
+        $this->actingAs($consumer)->postJson(route('fcm.tokens.store'), [
+            'token' => 'device-token-1-rotated',
+            'previous_token' => 'device-token-1',
+        ])
+            ->assertStatus(200)
+            ->assertJsonPath('active_devices_count', 1)
+            ->assertJsonPath('registered_token_hash', hash('sha256', 'device-token-1-rotated'));
+        $this->assertDatabaseMissing('fcm_tokens', ['token' => 'device-token-1']);
+        $this->assertDatabaseHas('fcm_tokens', ['token' => 'device-token-1-rotated', 'user_id' => $consumer->id]);
+
+        // Cross-user protection: previous_token cannot delete another user's token
+        $this->actingAs($consumer)->postJson(route('fcm.tokens.store'), [
+            'token' => 'device-token-1-rotated',
+            'previous_token' => 'other-user-token',
+        ])->assertStatus(200);
+        $this->assertDatabaseHas('fcm_tokens', ['token' => 'other-user-token', 'user_id' => $otherUser->id]);
+
+        // Restore expected token name for downstream assertions in this test
+        $this->actingAs($consumer)->postJson(route('fcm.tokens.store'), [
+            'token' => 'device-token-1',
+            'previous_token' => 'device-token-1-rotated',
+        ])->assertStatus(200)->assertJsonPath('active_devices_count', 1);
+
         // 2. Public config endpoint never exposes private server credentials
         config([
             'firebase.projects.app.credentials' => 'C:\\secret\\firebase-private-adminsdk.json',
@@ -356,6 +381,12 @@ class ActivityNotificationsAndFcmTest extends TestCase
             ->assertSee('firebase-messaging-compat.js', false)
             ->assertSee('AIzaPublicKeyExample', false)
             ->assertSee('BPuBLicVapidKey', false);
+
+        // Missing VAPID key disables web push configuration cleanly rather than failing later on enable
+        config(['firebase.web.vapid_key' => '']);
+        $this->actingAs($consumer)->getJson(route('fcm.public-config'))
+            ->assertStatus(200)
+            ->assertJsonPath('configured', false);
 
         // When web config is empty, profile page disables Firebase web config cleanly without crashing
         config(['firebase.web' => []]);
@@ -458,5 +489,56 @@ class ActivityNotificationsAndFcmTest extends TestCase
             ->assertSessionHas('success');
         $this->assertSame(Reservation::STATUS_APPROVED, $res->fresh()->status);
         $this->assertGreaterThanOrEqual(2, $consumer->fresh()->unreadNotifications()->count());
+    }
+
+    public function test_provider_profile_omits_reviews_card_while_dedicated_provider_reviews_page_remains_intact(): void
+    {
+        $provider = User::factory()->create(['role' => 'food_provider', 'name' => 'Sunny Kitchen']);
+        $consumer = User::factory()->create(['role' => 'consumer', 'name' => 'Nadia Reviewer']);
+
+        $food = Food::create([
+            'user_id' => $provider->id,
+            'food_name' => 'Garlic Naan Box',
+            'category' => 'Main Courses',
+            'quantity' => 5,
+            'approximate_weight' => 0.6,
+            'price' => 90,
+            'expiration_time' => now()->addDays(2),
+            'pickup_window' => '10:00 AM - 6:00 PM',
+            'pickup_start_time' => '10:00',
+            'pickup_end_time' => '18:00',
+            'donation_status' => false,
+        ]);
+
+        $reservation = Reservation::create([
+            'user_id' => $consumer->id,
+            'food_id' => $food->id,
+            'quantity' => 1,
+            'status' => Reservation::STATUS_COMPLETED,
+            'reserved_at' => now()->subHour(),
+            'completed_at' => now(),
+        ]);
+
+        $this->actingAs($consumer)->post(route('reviews.store', $food->id), [
+            'reservation_id' => $reservation->id,
+            'rating' => 5,
+            'comment' => 'Warm and delicious packaging!',
+        ])->assertRedirect();
+
+        // Provider Profile page omits the redundant reviews display card while keeping profile settings & notifications card
+        $this->actingAs($provider)->get(route('profile.edit'))
+            ->assertStatus(200)
+            ->assertSee('Profile Settings')
+            ->assertSee('Browser Push Notifications')
+            ->assertDontSee('Provider Rating & Customer Reviews')
+            ->assertDontSee('Warm and delicious packaging!');
+
+        // Dedicated Provider Reviews page and rating stats remain completely intact
+        $this->actingAs($provider)->get(route('provider.reviews'))
+            ->assertStatus(200)
+            ->assertSee('Customer Reviews &amp; Feedback', false)
+            ->assertSee('Garlic Naan Box')
+            ->assertSee('Warm and delicious packaging!')
+            ->assertSee('5.0 / 5.0');
     }
 }

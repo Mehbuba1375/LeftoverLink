@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\FcmToken;
 use App\Services\FcmPushService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class FcmTokenController extends Controller
 {
@@ -15,24 +16,35 @@ class FcmTokenController extends Controller
     {
         $validated = $request->validate([
             'token' => 'required|string|max:512',
+            'previous_token' => 'nullable|string|max:512',
             'device_label' => 'nullable|string|max:255',
         ]);
 
         $user = auth()->user();
+        $newToken = trim($validated['token']);
+        $previousToken = isset($validated['previous_token']) ? trim((string) $validated['previous_token']) : '';
 
-        FcmToken::updateOrCreate(
-            ['token' => $validated['token']],
-            [
-                'user_id' => $user->id,
-                'device_label' => $validated['device_label'] ?? substr((string) $request->userAgent(), 0, 255),
-                'last_used_at' => now(),
-            ]
-        );
+        DB::transaction(function () use ($user, $newToken, $previousToken, $validated, $request) {
+            if ($previousToken !== '' && $previousToken !== $newToken) {
+                FcmToken::where('user_id', $user->id)
+                    ->where('token', $previousToken)
+                    ->delete();
+            }
+
+            FcmToken::updateOrCreate(
+                ['token' => $newToken],
+                [
+                    'user_id' => $user->id,
+                    'device_label' => $validated['device_label'] ?? substr((string) $request->userAgent(), 0, 255),
+                    'last_used_at' => now(),
+                ]
+            );
+        });
 
         return response()->json([
             'message' => 'Push notification device token saved.',
             'active_devices_count' => $user->fcmTokens()->count(),
-            'registered_token_hash' => hash('sha256', trim($validated['token'])),
+            'registered_token_hash' => hash('sha256', $newToken),
         ]);
     }
 

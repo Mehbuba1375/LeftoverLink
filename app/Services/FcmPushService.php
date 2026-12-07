@@ -57,7 +57,8 @@ class FcmPushService
         return $cfg['apiKey'] !== ''
             && $cfg['projectId'] !== ''
             && $cfg['messagingSenderId'] !== ''
-            && $cfg['appId'] !== '';
+            && $cfg['appId'] !== ''
+            && $cfg['vapidKey'] !== '';
     }
 
     /**

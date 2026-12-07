@@ -1092,6 +1092,7 @@
                 const webConfig = {{ \Illuminate\Support\Js::from(\App\Services\FcmPushService::isWebConfigured() ? \App\Services\FcmPushService::publicWebConfig() : null) }};
                 let registeredTokenHashes = {{ \Illuminate\Support\Js::from(\App\Services\FcmPushService::registeredTokenHashesForUser(auth()->user())) }};
                 let messagingInstance = null;
+                let syncInFlightPromise = null;
 
                 async function sha256Hex(value) {
                     if (!value || !window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
@@ -1158,12 +1159,18 @@
                         messagingSenderId: webConfig.messagingSenderId,
                         appId: webConfig.appId,
                     });
-                    const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs.toString()}`);
+                    const registration = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs.toString()}`, {
+                        scope: '/',
+                    });
                     await navigator.serviceWorker.ready;
                     return registration;
                 }
 
-                async function syncTokenToServer(token) {
+                async function syncTokenToServer(token, previousToken = null) {
+                    const payload = { token };
+                    if (previousToken && previousToken !== token) {
+                        payload.previous_token = previousToken;
+                    }
                     const res = await fetch(`{{ route('fcm.tokens.store') }}`, {
                         method: 'POST',
                         headers: {
@@ -1171,11 +1178,17 @@
                             'Accept': 'application/json',
                             'Content-Type': 'application/json',
                         },
-                        body: JSON.stringify({ token }),
+                        body: JSON.stringify(payload),
                     });
                     if (!res.ok) return null;
                     const data = await res.json();
                     localStorage.setItem(STORAGE_KEY, token);
+                    if (previousToken && previousToken !== token) {
+                        const prevHash = await sha256Hex(previousToken);
+                        if (prevHash) {
+                            registeredTokenHashes = registeredTokenHashes.filter((h) => h !== prevHash);
+                        }
+                    }
                     if (data.registered_token_hash && !registeredTokenHashes.includes(data.registered_token_hash)) {
                         registeredTokenHashes.push(data.registered_token_hash);
                     }
@@ -1235,7 +1248,7 @@
                     });
                 }
 
-                async function syncExistingRegistration() {
+                async function runSyncExistingRegistration() {
                     if (!webConfig || !('Notification' in window) || !('serviceWorker' in navigator)) {
                         return { registered: false, devicesCount: registeredTokenHashes.length };
                     }
@@ -1255,7 +1268,7 @@
                         const messaging = getMessaging();
                         const registration = await registerServiceWorker();
                         if (!messaging || !registration) {
-                            return { registered: Boolean(localStorage.getItem(STORAGE_KEY)), devicesCount: registeredTokenHashes.length };
+                            return { registered: false, devicesCount: registeredTokenHashes.length };
                         }
 
                         const tokenOptions = { serviceWorkerRegistration: registration };
@@ -1263,6 +1276,7 @@
                         const currentToken = await messaging.getToken(tokenOptions);
 
                         if (!currentToken) {
+                            notifyFcmState(false, registeredTokenHashes.length);
                             return { registered: false, devicesCount: registeredTokenHashes.length };
                         }
 
@@ -1277,7 +1291,7 @@
                         // Only refresh if this SAME user previously registered this browser token and FCM rotated it
                         const previousStoredToken = localStorage.getItem(STORAGE_KEY);
                         if (previousStoredToken && previousStoredToken !== currentToken && await isTokenOwnedByCurrentUser(previousStoredToken)) {
-                            const updated = await syncTokenToServer(currentToken);
+                            const updated = await syncTokenToServer(currentToken, previousStoredToken);
                             if (updated) {
                                 attachForegroundListener(messaging);
                                 const count = updated.active_devices_count ?? registeredTokenHashes.length;
@@ -1292,21 +1306,34 @@
                         return { registered: false, devicesCount: registeredTokenHashes.length };
                     } catch (e) {
                         console.warn('Silent FCM token sync skipped:', e);
-                        return { registered: Boolean(localStorage.getItem(STORAGE_KEY)) && registeredTokenHashes.length > 0, devicesCount: registeredTokenHashes.length };
+                        return { registered: Boolean(localStorage.getItem(STORAGE_KEY)) && registeredTokenHashes.length > 0 && Notification.permission === 'granted', devicesCount: registeredTokenHashes.length };
                     }
+                }
+
+                function syncExistingRegistration() {
+                    if (!syncInFlightPromise) {
+                        syncInFlightPromise = runSyncExistingRegistration().finally(() => {
+                            syncInFlightPromise = null;
+                        });
+                    }
+                    return syncInFlightPromise;
                 }
 
                 window.leftoverLinkFcm = {
                     hasSyncedDeviceToken() {
-                        return Boolean(localStorage.getItem(STORAGE_KEY)) && Array.isArray(registeredTokenHashes) && registeredTokenHashes.length > 0;
+                        return ('Notification' in window)
+                            && Notification.permission === 'granted'
+                            && Boolean(localStorage.getItem(STORAGE_KEY))
+                            && Array.isArray(registeredTokenHashes)
+                            && registeredTokenHashes.length > 0;
                     },
                     syncExistingRegistration,
                     async enable() {
                         if (!webConfig) {
-                            return { ok: false, message: 'Firebase web configuration is missing.' };
+                            return { ok: false, message: 'Firebase web push configuration is not configured yet in the environment.' };
                         }
                         if (!webConfig.vapidKey) {
-                            return { ok: false, message: 'Firebase Web Push VAPID public key (FIREBASE_WEB_VAPID_KEY) is not configured in .env.' };
+                            return { ok: false, message: 'Firebase Web Push VAPID public key (FIREBASE_WEB_VAPID_KEY) is not configured in the environment.' };
                         }
                         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
                             return { ok: false, message: 'Browser push notifications are not supported.' };
@@ -1317,30 +1344,41 @@
                         if (permission !== 'granted') {
                             return { ok: false, message: 'Browser notification permission was not granted.' };
                         }
-                        const messaging = getMessaging();
-                        const registration = await registerServiceWorker();
-                        if (!messaging || !registration) {
-                            return { ok: false, message: 'Unable to initialize Firebase Messaging service worker.' };
+                        try {
+                            const messaging = getMessaging();
+                            const registration = await registerServiceWorker();
+                            if (!messaging || !registration) {
+                                return { ok: false, message: 'Unable to initialize Firebase Messaging service worker.' };
+                            }
+                            attachForegroundListener(messaging);
+                            const tokenOptions = {
+                                serviceWorkerRegistration: registration,
+                                vapidKey: webConfig.vapidKey,
+                            };
+                            const token = await messaging.getToken(tokenOptions);
+                            if (!token) {
+                                return { ok: false, message: 'Failed to obtain FCM registration token.' };
+                            }
+                            const previousStoredToken = localStorage.getItem(STORAGE_KEY);
+                            const previousToken = (previousStoredToken && previousStoredToken !== token && await isTokenOwnedByCurrentUser(previousStoredToken))
+                                ? previousStoredToken
+                                : null;
+                            const saved = await syncTokenToServer(token, previousToken);
+                            if (!saved) {
+                                return { ok: false, message: 'Failed to save browser notification token on the server.' };
+                            }
+                            const count = saved.active_devices_count ?? registeredTokenHashes.length;
+                            notifyFcmState(true, count);
+                            return {
+                                ok: true,
+                                activeDevicesCount: count,
+                            };
+                        } catch (e) {
+                            return {
+                                ok: false,
+                                message: (e && e.message) ? e.message : 'Unable to register browser push notifications.',
+                            };
                         }
-                        attachForegroundListener(messaging);
-                        const tokenOptions = { serviceWorkerRegistration: registration };
-                        if (webConfig.vapidKey) {
-                            tokenOptions.vapidKey = webConfig.vapidKey;
-                        }
-                        const token = await messaging.getToken(tokenOptions);
-                        if (!token) {
-                            return { ok: false, message: 'Failed to obtain FCM registration token.' };
-                        }
-                        const saved = await syncTokenToServer(token);
-                        if (!saved) {
-                            return { ok: false, message: 'Failed to save browser notification token on the server.' };
-                        }
-                        const count = saved.active_devices_count ?? registeredTokenHashes.length;
-                        notifyFcmState(true, count);
-                        return {
-                            ok: true,
-                            activeDevicesCount: count,
-                        };
                     },
                     async disable() {
                         let existingToken = localStorage.getItem(STORAGE_KEY);

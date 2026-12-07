@@ -263,6 +263,12 @@
                 <h2 class="text-base font-bold text-[#222222] flex items-center gap-2">
                     <i class="fa-solid fa-bell text-[#2E7D32]"></i> Browser Push Notifications
                 </h2>
+                <p x-show="supported && permission === 'granted' && hasLocalToken" x-cloak class="text-xs text-[#2E7D32] font-medium mt-1">
+                    Active on this browser. Your preference persists across logins.
+                </p>
+                <p x-show="supported && !hasLocalToken && devicesCount > 0 && permission !== 'denied'" x-cloak class="text-xs text-amber-700 font-medium mt-1">
+                    Saved on your account (<span x-text="devicesCount"></span> <span x-text="devicesCount === 1 ? 'device' : 'devices'"></span>), but not yet activated on this browser.
+                </p>
             </div>
             <span class="px-3 py-1 rounded-full text-[11px] font-semibold bg-[#F5F5F5] text-[#222222] shrink-0">
                 Registered devices: <strong x-text="devicesCount"></strong>
@@ -275,7 +281,10 @@
             </template>
 
             <template x-if="supported && permission === 'denied'">
-                <p class="text-xs text-red-600 font-medium">Browser notification permission is blocked. Enable notifications in your browser site settings if you want push alerts.</p>
+                <p class="text-xs text-red-600 font-medium"
+                   x-text="devicesCount > 0
+                       ? 'Browser notifications are enabled on your account, but notification permission is blocked in this browser. Allow notifications in your browser site settings to receive push alerts here.'
+                       : 'Browser notification permission is blocked. Enable notifications in your browser site settings if you want push alerts.'"></p>
             </template>
 
             <template x-if="supported && permission !== 'denied'">
@@ -303,60 +312,6 @@
         <p x-show="statusMessage" x-cloak class="text-xs text-[#2E7D32] font-medium" x-text="statusMessage"></p>
         <p x-show="statusError" x-cloak class="text-xs text-red-600 font-medium" x-text="statusError"></p>
     </div>
-
-    @if($user->isProvider())
-        <!-- Provider Rating & Customer Reviews Card -->
-        @php
-            $providerReviews = $user->reviewsReceived()->with(['user', 'food'])->latest()->get();
-        @endphp
-        <div class="bg-white rounded-xl shadow-xs border border-gray-100 p-6 sm:p-8 space-y-6">
-            <div class="flex items-center justify-between border-b border-gray-100 pb-4">
-                <div>
-                    <h2 class="text-base font-bold text-[#222222] flex items-center gap-2">
-                        <i class="fa-solid fa-star text-amber-500"></i> Provider Rating & Customer Reviews
-                    </h2>
-                    <p class="text-xs text-[#666666]">Feedback and ratings submitted by consumers for your food listings</p>
-                </div>
-                <div>
-                    @if($user->reviews_count > 0)
-                        <span class="px-3 py-1 bg-amber-50 text-amber-700 text-xs font-bold rounded-full border border-amber-200/60 flex items-center gap-1">
-                            <i class="fa-solid fa-star text-amber-500"></i> {{ number_format($user->average_rating, 1) }} / 5.0
-                        </span>
-                    @else
-                        <span class="text-xs text-gray-400 italic">No reviews yet</span>
-                    @endif
-                </div>
-            </div>
-
-            @if($providerReviews->count() > 0)
-                <div class="space-y-4">
-                    @foreach($providerReviews as $rev)
-                        <div class="p-4 rounded-xl bg-[#F5F5F5] space-y-2 text-xs">
-                            <div class="flex items-center justify-between">
-                                <span class="font-bold text-[#222222]">{{ $rev->user->name ?? 'Consumer' }}</span>
-                                <span class="text-amber-500 font-bold">
-                                    @for($i = 1; $i <= 5; $i++)
-                                        <i class="fa-{{ $i <= $rev->rating ? 'solid' : 'regular' }} fa-star"></i>
-                                    @endfor
-                                    ({{ $rev->rating }}/5)
-                                </span>
-                            </div>
-                            <p class="text-[11px] text-[#666666]">Item: <strong>{{ $rev->food->food_name ?? 'Food' }}</strong> • {{ $rev->created_at->format('M d, Y') }}</p>
-                            @if($rev->comment)
-                                <p class="text-xs text-[#222222] italic">"{{ $rev->comment }}"</p>
-                            @endif
-                        </div>
-                    @endforeach
-                </div>
-            @else
-                <div class="p-6 text-center text-xs text-[#666666]">
-                    <i class="fa-regular fa-star text-2xl text-amber-300 mb-2"></i>
-                    <p class="font-medium">No reviews received yet</p>
-                    <p class="text-[11px] text-gray-400">Customer feedback will appear here after food pickups are completed.</p>
-                </div>
-            @endif
-        </div>
-    @endif
 
 </div>
 @endsection
