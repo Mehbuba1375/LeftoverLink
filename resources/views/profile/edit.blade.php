@@ -193,6 +193,8 @@
         diagnostics: {
             permission: (typeof window !== 'undefined' && 'Notification' in window) ? Notification.permission : 'unsupported',
             webConfigured: {{ \App\Services\FcmPushService::isWebConfigured() ? 'true' : 'false' }},
+            serverConfigured: {{ (\App\Services\FcmPushService::serverCredentialDiagnostics()['valid'] && \App\Services\FcmPushService::serverCredentialDiagnostics()['project_id_matches_web']) ? 'true' : 'false' }},
+            serverStatusReason: '{{ !\App\Services\FcmPushService::serverCredentialDiagnostics()['valid'] ? \App\Services\FcmPushService::serverCredentialDiagnostics()['reason'] : (\App\Services\FcmPushService::serverCredentialDiagnostics()['project_id_matches_web'] ? 'ok' : 'project_mismatch') }}',
             serviceWorkerActive: false,
             serviceWorkerState: 'checking',
             hasFcmToken: false,
@@ -376,6 +378,12 @@
                     <span class="font-semibold"
                           :class="diagnostics.backendRegistration === 'successful' ? 'text-[#2E7D32]' : (diagnostics.backendRegistration === 'failed' ? 'text-red-600' : 'text-amber-700')"
                           x-text="diagnostics.backendRegistration === 'successful' ? 'Successful' : (diagnostics.backendRegistration === 'failed' ? 'Failed' : 'Not registered')"></span>
+                </div>
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">Server Firebase Admin</span>
+                    <span class="font-semibold"
+                          :class="diagnostics.serverConfigured ? 'text-[#2E7D32]' : 'text-red-600'"
+                          x-text="diagnostics.serverConfigured ? 'Ready' : ('Not ready (' + (diagnostics.serverStatusReason || 'unavailable') + ')')"></span>
                 </div>
             </div>
             <p x-show="diagnostics.lastError" x-cloak class="text-[11px] text-red-600 font-medium" x-text="'Diagnostic note: ' + diagnostics.lastError"></p>

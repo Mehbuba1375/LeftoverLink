@@ -93,7 +93,7 @@ class FcmPushService
             ];
         }
 
-        $trimmed = trim($credentials);
+        $trimmed = trim(trim($credentials), "\"'");
         if (str_starts_with($trimmed, '{')) {
             $decoded = json_decode($trimmed, true);
             $valid = is_array($decoded) && !empty($decoded['project_id']) && !empty($decoded['private_key']);
@@ -107,13 +107,23 @@ class FcmPushService
             ];
         }
 
-        $resolvedPath = is_file($trimmed) ? $trimmed : (is_file(base_path($trimmed)) ? base_path($trimmed) : null);
+        $resolvedPath = self::resolveCredentialFilePath($trimmed);
         if ($resolvedPath === null) {
             return [
                 'valid' => false,
                 'reason' => 'file_not_found',
                 'source' => 'file',
                 'file_basename' => basename($trimmed),
+                'project_id_matches_web' => false,
+            ];
+        }
+
+        if (!is_readable($resolvedPath)) {
+            return [
+                'valid' => false,
+                'reason' => 'file_unreadable',
+                'source' => 'file',
+                'file_basename' => basename($resolvedPath),
                 'project_id_matches_web' => false,
             ];
         }
@@ -149,6 +159,32 @@ class FcmPushService
             'file_basename' => basename($resolvedPath),
             'project_id_matches_web' => $webProjectId === '' || $credProjectId === $webProjectId,
         ];
+    }
+
+    /**
+     * Resolve credential file path safely across local paths and Render /etc/secrets mounts.
+     */
+    protected static function resolveCredentialFilePath(string $path): ?string
+    {
+        if ($path === '') {
+            return null;
+        }
+
+        if (is_file($path)) {
+            return $path;
+        }
+
+        $baseCandidate = base_path($path);
+        if (is_file($baseCandidate)) {
+            return $baseCandidate;
+        }
+
+        $secretCandidate = '/etc/secrets/' . basename($path);
+        if (is_file($secretCandidate)) {
+            return $secretCandidate;
+        }
+
+        return null;
     }
 
     /**
@@ -325,6 +361,17 @@ class FcmPushService
             Log::warning('[FcmPushService] Firebase service-account project_id does not match FIREBASE_WEB_PROJECT_ID.', [
                 'source' => $diag['source'],
             ]);
+        }
+
+        $configuredCreds = config('firebase.projects.app.credentials')
+            ?: env('FIREBASE_CREDENTIALS')
+            ?: env('GOOGLE_APPLICATION_CREDENTIALS');
+        if (is_string($configuredCreds) && !str_starts_with(trim($configuredCreds), '{')) {
+            $cleanedCreds = trim(trim($configuredCreds), "\"'");
+            $resolvedFile = self::resolveCredentialFilePath($cleanedCreds);
+            if ($resolvedFile !== null && $resolvedFile !== $configuredCreds) {
+                config(['firebase.projects.app.credentials' => $resolvedFile]);
+            }
         }
 
         try {

@@ -667,4 +667,57 @@ class ActivityNotificationsAndFcmTest extends TestCase
         $this->assertStringContainsString('if (payload && payload.notification)', $swSource);
         $this->assertStringContainsString('self.registration.showNotification', $swSource);
     }
+
+    public function test_public_config_server_readiness_and_cross_browser_live_sync_hooks(): void
+    {
+        $consumer = User::factory()->create(['role' => 'consumer']);
+        $provider = User::factory()->create(['role' => 'food_provider']);
+
+        // 1. Public config endpoint surfaces safe server_configured / server_status_reason without secrets
+        config([
+            'firebase.web.project_id' => 'leftoverlink-f77e7',
+            'firebase.projects.app.credentials' => json_encode([
+                'type' => 'service_account',
+                'project_id' => 'different-firebase-project',
+                'private_key' => "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n",
+                'client_email' => 'firebase-adminsdk@different-firebase-project.iam.gserviceaccount.com',
+            ]),
+        ]);
+        $this->actingAs($consumer)->getJson(route('fcm.public-config'))
+            ->assertStatus(200)
+            ->assertJsonPath('server_configured', false)
+            ->assertJsonPath('server_status_reason', 'project_mismatch');
+
+        config([
+            'firebase.projects.app.credentials' => json_encode([
+                'type' => 'service_account',
+                'project_id' => 'leftoverlink-f77e7',
+                'private_key' => "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n",
+                'client_email' => 'firebase-adminsdk@leftoverlink-f77e7.iam.gserviceaccount.com',
+            ]),
+        ]);
+        $this->actingAs($consumer)->getJson(route('fcm.public-config'))
+            ->assertStatus(200)
+            ->assertJsonPath('server_configured', true)
+            ->assertJsonPath('server_status_reason', 'ok');
+
+        // 2. Profile displays Server Firebase Admin diagnostic status
+        $this->actingAs($consumer)->get(route('profile.edit'))
+            ->assertStatus(200)
+            ->assertSee('Server Firebase Admin')
+            ->assertSee('leftoverlink-main-content', false);
+
+        // 3. Authenticated marketplace & provider dashboards include automatic cross-browser sync hooks
+        $this->actingAs($consumer)->get(route('marketplace.index'))
+            ->assertStatus(200)
+            ->assertSee('silentRefreshFoods()', false)
+            ->assertSee('leftoverlink-notifications-changed', false)
+            ->assertSee('syncLivePageData()', false);
+
+        $this->actingAs($provider)->get(route('provider.reservations'))
+            ->assertStatus(200)
+            ->assertSee('id="leftoverlink-main-content"', false)
+            ->assertSee('isLiveDashboardPath', false)
+            ->assertSee('syncLivePageData()', false);
+    }
 }

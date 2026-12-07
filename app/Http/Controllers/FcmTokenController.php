@@ -76,9 +76,17 @@ class FcmTokenController extends Controller
      */
     public function publicConfig()
     {
+        $serverDiag = FcmPushService::serverCredentialDiagnostics();
+        $serverConfigured = $serverDiag['valid'] && $serverDiag['project_id_matches_web'];
+        $serverStatusReason = !$serverDiag['valid']
+            ? $serverDiag['reason']
+            : ($serverDiag['project_id_matches_web'] ? 'ok' : 'project_mismatch');
+
         return response()->json([
             'configured' => FcmPushService::isWebConfigured(),
             'config' => FcmPushService::isWebConfigured() ? FcmPushService::publicWebConfig() : null,
+            'server_configured' => $serverConfigured,
+            'server_status_reason' => $serverStatusReason,
             'active_devices_count' => auth()->check() ? auth()->user()->fcmTokens()->count() : 0,
             'registered_token_hashes' => FcmPushService::registeredTokenHashesForUser(auth()->user()),
         ]);

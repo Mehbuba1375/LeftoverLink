@@ -50,6 +50,8 @@
         document.addEventListener('alpine:init', () => {
             Alpine.store('marketplace', {
                 loading: false,
+                silentRefreshing: false,
+                lastFoodsSignature: null,
                 locationLoading: false,
                 locationNotice: '',
                 userLocation: null,
@@ -267,10 +269,16 @@
                     }
 
                     try {
-                        const res = await fetch(`/marketplace/api/search?${params.toString()}`);
+                        const res = await fetch(`/marketplace/api/search?${params.toString()}`, {
+                            cache: 'no-store',
+                            headers: { 'Accept': 'application/json' }
+                        });
                         const json = await res.json();
                         this.foods = json.data || [];
                         this.itemsCount = json.count || 0;
+                        this.lastFoodsSignature = JSON.stringify(
+                            this.foods.map((f) => [f.id, f.quantity, f.price, f.updated_at || '', Boolean(f.is_expired), Boolean(f.is_favorited)])
+                        );
                         if (typeof json.total_favorites_count === 'number') {
                             this.totalFavoritesCount = json.total_favorites_count;
                         }
@@ -286,6 +294,80 @@
                         console.error("Search error:", e);
                     } finally {
                         this.loading = false;
+                    }
+                },
+                async silentRefreshFoods() {
+                    const path = window.location.pathname;
+                    if (!this.isMarketplaceRoute(path)) return;
+                    if (document.visibilityState !== 'visible') return;
+                    if (this.loading || this.silentRefreshing) return;
+                    if (this.reserveModalOpen || this.ngoModalOpen || this.foodDetailModalOpen) return;
+
+                    const activeEl = document.activeElement;
+                    if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) return;
+
+                    let userCoords = null;
+                    if (this.filters.sort === 'nearest') {
+                        if (this.userLocation && this.isValidCoord(this.userLocation.latitude, this.userLocation.longitude)) {
+                            userCoords = this.userLocation;
+                        } else {
+                            return;
+                        }
+                    }
+
+                    const params = new URLSearchParams();
+                    if (path === '/favorites') params.append('only_favorites', '1');
+                    if (path === '/donations' || this.filters.type === 'donated') {
+                        params.append('is_donation_page', '1');
+                        params.append('type', 'donated');
+                    } else if (this.filters.type && this.filters.type !== 'all') {
+                        params.append('type', this.filters.type);
+                    }
+                    if (this.filters.search) params.append('search', this.filters.search);
+                    if (this.filters.category && this.filters.category !== 'all') params.append('category', this.filters.category);
+                    if (this.filters.provider_id && this.filters.provider_id !== 'all') params.append('provider_id', this.filters.provider_id);
+                    if (this.filters.min_price) params.append('min_price', this.filters.min_price);
+                    if (this.filters.max_price) params.append('max_price', this.filters.max_price);
+                    if (this.filters.sort) params.append('sort', this.filters.sort);
+                    if (this.filters.sort === 'nearest' && userCoords) {
+                        params.append('user_lat', userCoords.latitude);
+                        params.append('user_lng', userCoords.longitude);
+                    }
+
+                    this.silentRefreshing = true;
+                    try {
+                        const res = await fetch(`/marketplace/api/search?${params.toString()}`, {
+                            cache: 'no-store',
+                            credentials: 'same-origin',
+                            headers: { 'Accept': 'application/json' }
+                        });
+                        if (!res.ok) return;
+                        const json = await res.json();
+                        const nextFoods = Array.isArray(json.data) ? json.data : [];
+                        const nextSig = JSON.stringify(
+                            nextFoods.map((f) => [f.id, f.quantity, f.price, f.updated_at || '', Boolean(f.is_expired), Boolean(f.is_favorited)])
+                        );
+                        if (nextSig === this.lastFoodsSignature) {
+                            return;
+                        }
+                        this.lastFoodsSignature = nextSig;
+                        this.foods = nextFoods;
+                        this.itemsCount = json.count || nextFoods.length;
+                        if (typeof json.total_favorites_count === 'number') {
+                            this.totalFavoritesCount = json.total_favorites_count;
+                        }
+                        this.initialized = true;
+                        window.dispatchEvent(new CustomEvent('marketplace-foods-updated', {
+                            detail: {
+                                foods: this.foods,
+                                current_user: json.current_user || null,
+                                providers: json.providers || []
+                            }
+                        }));
+                    } catch (e) {
+                        // Ignore silent background refresh errors
+                    } finally {
+                        this.silentRefreshing = false;
                     }
                 },
                 async toggleFavorite(foodId) {
@@ -640,7 +722,7 @@
             @php
                 $isMarketplaceReferencePage = request()->routeIs('home', 'marketplace.index', 'donations.index');
             @endphp
-            <main class="flex-1 {{ $isMarketplaceReferencePage ? 'p-4 sm:p-8' : 'px-4 pb-4 pt-1 sm:px-8 sm:pb-8 sm:pt-1' }}">
+            <main id="leftoverlink-main-content" class="flex-1 {{ $isMarketplaceReferencePage ? 'p-4 sm:p-8' : 'px-4 pb-4 pt-1 sm:px-8 sm:pb-8 sm:pt-1' }}">
                 @yield('content')
             </main>
         </div>
@@ -1096,6 +1178,8 @@
                 let diagnosticsState = {
                     permission: ('Notification' in window) ? Notification.permission : 'unsupported',
                     webConfigured: Boolean(webConfig && webConfig.apiKey && webConfig.projectId && webConfig.messagingSenderId && webConfig.appId && webConfig.vapidKey),
+                    serverConfigured: {{ (\App\Services\FcmPushService::serverCredentialDiagnostics()['valid'] && \App\Services\FcmPushService::serverCredentialDiagnostics()['project_id_matches_web']) ? 'true' : 'false' }},
+                    serverStatusReason: '{{ !\App\Services\FcmPushService::serverCredentialDiagnostics()['valid'] ? \App\Services\FcmPushService::serverCredentialDiagnostics()['reason'] : (\App\Services\FcmPushService::serverCredentialDiagnostics()['project_id_matches_web'] ? 'ok' : 'project_mismatch') }}',
                     serviceWorkerSupported: ('serviceWorker' in navigator),
                     serviceWorkerRegistered: false,
                     serviceWorkerActive: false,
@@ -1103,15 +1187,36 @@
                     serviceWorkerScope: null,
                     hasPushSubscription: false,
                     hasFcmToken: false,
-                    backendRegistration: registeredTokenHashes.length > 0 ? 'not_registered' : 'not_registered',
+                    backendRegistration: 'not_registered',
                     activeDevicesCount: registeredTokenHashes.length,
                     lastError: null,
                 };
 
-                async function refreshDiagnosticsSnapshot(overrides = {}) {
+                async function refreshDiagnosticsSnapshot(overrides = {}, includeServerCheck = false) {
                     diagnosticsState.permission = ('Notification' in window) ? Notification.permission : 'unsupported';
                     diagnosticsState.webConfigured = Boolean(webConfig && webConfig.apiKey && webConfig.projectId && webConfig.messagingSenderId && webConfig.appId && webConfig.vapidKey);
                     diagnosticsState.serviceWorkerSupported = ('serviceWorker' in navigator);
+
+                    if (includeServerCheck) {
+                        try {
+                            const cfgRes = await fetch(`{{ route('fcm.public-config') }}`, {
+                                credentials: 'same-origin',
+                                cache: 'no-store',
+                                headers: { 'Accept': 'application/json' },
+                            });
+                            if (cfgRes.ok) {
+                                const cfg = await cfgRes.json();
+                                if (typeof cfg.server_configured === 'boolean') {
+                                    diagnosticsState.serverConfigured = cfg.server_configured;
+                                }
+                                if (cfg.server_status_reason) {
+                                    diagnosticsState.serverStatusReason = cfg.server_status_reason;
+                                }
+                            }
+                        } catch (e) {
+                            // Keep initial server diagnostic state on transient network errors
+                        }
+                    }
 
                     if ('serviceWorker' in navigator) {
                         try {
@@ -1305,10 +1410,11 @@
                     if (!messaging || messaging._leftoverLinkBound) return;
                     messaging._leftoverLinkBound = true;
                     messaging.onMessage((payload) => {
-                        window.dispatchEvent(new CustomEvent('leftoverlink-notification-received'));
-
                         const notif = (payload && payload.notification) ? payload.notification : {};
                         const data = (payload && payload.data) ? payload.data : {};
+                        console.info('[LeftoverLink FCM] Foreground push payload received.', { type: data.type || 'general' });
+                        window.dispatchEvent(new CustomEvent('leftoverlink-notification-received'));
+
                         const title = notif.title || data.title || 'LeftoverLink';
                         const body = notif.body || data.body || 'You have a new update.';
                         const actionUrl = data.action_url || '/';
@@ -1324,6 +1430,7 @@
                                             await reg.showNotification(title, {
                                                 body,
                                                 tag,
+                                                renotify: true,
                                                 data: { action_url: actionUrl },
                                             });
                                             return;
@@ -1477,7 +1584,7 @@
                             && registeredTokenHashes.length > 0;
                     },
                     async getDiagnostics() {
-                        return refreshDiagnosticsSnapshot();
+                        return refreshDiagnosticsSnapshot({}, true);
                     },
                     syncExistingRegistration,
                     async enable() {
@@ -1617,6 +1724,202 @@
 
                 document.addEventListener('DOMContentLoaded', async () => {
                     await syncExistingRegistration();
+                });
+            })();
+
+            (function () {
+                const LIVE_DASHBOARD_PREFIXES = [
+                    '/provider/reservations',
+                    '/provider/dashboard',
+                    '/reservations',
+                    '/food-requests',
+                ];
+                let liveSyncInFlight = false;
+                let liveSyncStopped = false;
+                let liveSyncTimerId = null;
+                let lastLiveSyncAt = Date.now();
+                let lastMainSignature = null;
+
+                function isLiveDashboardPath(pathname) {
+                    return LIVE_DASHBOARD_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(prefix + '/'));
+                }
+
+                function hasActiveModalOrFocusedInput(mainEl) {
+                    const activeEl = document.activeElement;
+                    if (activeEl && mainEl && mainEl.contains(activeEl) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) {
+                        return true;
+                    }
+                    if (window.Alpine && typeof window.Alpine.store === 'function') {
+                        const mp = window.Alpine.store('marketplace');
+                        if (mp && (mp.reserveModalOpen || mp.ngoModalOpen || mp.foodDetailModalOpen)) {
+                            return true;
+                        }
+                    }
+                    if (!mainEl) return false;
+                    const fixedOverlays = mainEl.querySelectorAll('div.fixed.inset-0');
+                    for (const overlay of fixedOverlays) {
+                        const style = window.getComputedStyle(overlay);
+                        if (style && style.display !== 'none' && style.visibility !== 'hidden') {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                function normalizeMainHtml(html) {
+                    return String(html || '')
+                        .replace(/name="_token"\s+value="[^"]*"/g, 'name="_token" value=""')
+                        .replace(/value="[^"]*"\s+name="_token"/g, 'value="" name="_token"');
+                }
+
+                function captureDashboardTabs(mainEl) {
+                    const saved = [];
+                    if (!mainEl || !window.Alpine || typeof window.Alpine.$data !== 'function') return saved;
+                    mainEl.querySelectorAll('[x-data]').forEach((el, idx) => {
+                        try {
+                            const data = window.Alpine.$data(el);
+                            if (data && (Object.prototype.hasOwnProperty.call(data, 'activeTab') || Object.prototype.hasOwnProperty.call(data, 'requestTab') || Object.prototype.hasOwnProperty.call(data, 'ngoTab'))) {
+                                saved.push({
+                                    idx,
+                                    activeTab: data.activeTab,
+                                    requestTab: data.requestTab,
+                                    ngoTab: data.ngoTab,
+                                });
+                            }
+                        } catch (e) {
+                            // Ignore uninitialized x-data elements
+                        }
+                    });
+                    return saved;
+                }
+
+                function restoreDashboardTabs(mainEl, saved) {
+                    if (!mainEl || !saved.length || !window.Alpine || typeof window.Alpine.$data !== 'function') return;
+                    const els = mainEl.querySelectorAll('[x-data]');
+                    for (const entry of saved) {
+                        const el = els[entry.idx];
+                        if (!el) continue;
+                        try {
+                            const data = window.Alpine.$data(el);
+                            if (!data) continue;
+                            if (entry.requestTab !== undefined && Object.prototype.hasOwnProperty.call(data, 'requestTab')) {
+                                data.requestTab = entry.requestTab;
+                            }
+                            if (entry.activeTab !== undefined && Object.prototype.hasOwnProperty.call(data, 'activeTab')) {
+                                data.activeTab = entry.activeTab;
+                            }
+                            if (entry.ngoTab !== undefined && Object.prototype.hasOwnProperty.call(data, 'ngoTab')) {
+                                data.ngoTab = entry.ngoTab;
+                            }
+                        } catch (e) {
+                            // Ignore restore mismatch if DOM structure changed
+                        }
+                    }
+                }
+
+                async function syncLivePageData() {
+                    if (liveSyncStopped || liveSyncInFlight) return;
+                    if (document.visibilityState !== 'visible') return;
+
+                    const path = window.location.pathname;
+                    if (window.Alpine && typeof window.Alpine.store === 'function') {
+                        const mp = window.Alpine.store('marketplace');
+                        if (mp && mp.isMarketplaceRoute(path)) {
+                            lastLiveSyncAt = Date.now();
+                            await mp.silentRefreshFoods();
+                            return;
+                        }
+                    }
+
+                    if (!isLiveDashboardPath(path)) return;
+                    const mainEl = document.getElementById('leftoverlink-main-content');
+                    if (!mainEl || hasActiveModalOrFocusedInput(mainEl)) return;
+
+                    if (lastMainSignature === null) {
+                        lastMainSignature = normalizeMainHtml(mainEl.innerHTML);
+                    }
+
+                    liveSyncInFlight = true;
+                    try {
+                        const res = await fetch(window.location.href, {
+                            credentials: 'same-origin',
+                            cache: 'no-store',
+                            headers: {
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'text/html',
+                            },
+                        });
+                        if (res.status === 401 || res.status === 419 || res.redirected) {
+                            liveSyncStopped = true;
+                            if (liveSyncTimerId) {
+                                window.clearInterval(liveSyncTimerId);
+                                liveSyncTimerId = null;
+                            }
+                            return;
+                        }
+                        if (!res.ok) return;
+                        lastLiveSyncAt = Date.now();
+
+                        const html = await res.text();
+                        const doc = new DOMParser().parseFromString(html, 'text/html');
+                        const nextMain = doc.getElementById('leftoverlink-main-content');
+                        if (!nextMain) return;
+
+                        const nextSignature = normalizeMainHtml(nextMain.innerHTML);
+                        if (nextSignature === lastMainSignature) return;
+                        if (hasActiveModalOrFocusedInput(mainEl)) return;
+
+                        const prevScrollY = window.scrollY;
+                        const savedTabs = captureDashboardTabs(mainEl);
+
+                        if (window.Alpine && typeof window.Alpine.destroyTree === 'function') {
+                            window.Alpine.destroyTree(mainEl);
+                        }
+                        mainEl.innerHTML = nextMain.innerHTML;
+                        lastMainSignature = nextSignature;
+                        if (window.Alpine && typeof window.Alpine.initTree === 'function') {
+                            window.Alpine.initTree(mainEl);
+                        }
+                        if (window.Alpine && typeof window.Alpine.nextTick === 'function') {
+                            window.Alpine.nextTick(() => {
+                                restoreDashboardTabs(mainEl, savedTabs);
+                                window.scrollTo(0, prevScrollY);
+                            });
+                        } else {
+                            restoreDashboardTabs(mainEl, savedTabs);
+                            window.scrollTo(0, prevScrollY);
+                        }
+                    } catch (e) {
+                        // Keep page stable on transient background sync errors
+                    } finally {
+                        liveSyncInFlight = false;
+                    }
+                }
+
+                document.addEventListener('DOMContentLoaded', () => {
+                    liveSyncTimerId = window.setInterval(() => {
+                        if (!liveSyncStopped && document.visibilityState === 'visible') {
+                            syncLivePageData();
+                        }
+                    }, 8000);
+
+                    window.addEventListener('leftoverlink-notifications-changed', () => {
+                        syncLivePageData();
+                    });
+                    window.addEventListener('leftoverlink-notification-received', () => {
+                        syncLivePageData();
+                    });
+                    document.addEventListener('visibilitychange', () => {
+                        if (!liveSyncStopped && document.visibilityState === 'visible' && (Date.now() - lastLiveSyncAt) >= 2000) {
+                            syncLivePageData();
+                        }
+                    });
+                    window.addEventListener('pagehide', () => {
+                        if (liveSyncTimerId) {
+                            window.clearInterval(liveSyncTimerId);
+                            liveSyncTimerId = null;
+                        }
+                    });
                 });
             })();
         </script>

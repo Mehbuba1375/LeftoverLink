@@ -94,6 +94,7 @@
                 notifications: {{ \Illuminate\Support\Js::from($initialNotifications) }},
                 currentPage: 1,
                 hasMore: {{ $initialHasMore ? 'true' : 'false' }},
+                lastNotifSignature: '{{ (int) $initialUnreadCount }}|{{ $initialNotifications[0]['id'] ?? '' }}',
                 stopPolling() {
                     this.pollStopped = true;
                     if (this.pollTimerId) {
@@ -116,10 +117,10 @@
                         if (!this.pollStopped && document.visibilityState === 'visible') {
                             this.fetchNotifications(1, false, true);
                         }
-                    }, 12000);
+                    }, 5000);
 
                     document.addEventListener('visibilitychange', () => {
-                        if (!this.pollStopped && document.visibilityState === 'visible' && (Date.now() - this.lastPolledAt) >= 3000) {
+                        if (!this.pollStopped && document.visibilityState === 'visible' && (Date.now() - this.lastPolledAt) >= 2000) {
                             this.fetchNotifications(1, false, true);
                         }
                     });
@@ -148,6 +149,7 @@
                     try {
                         const res = await fetch(`{{ route('notifications.index') }}?page=${page}`, {
                             credentials: 'same-origin',
+                            cache: 'no-store',
                             headers: { 'Accept': 'application/json' }
                         });
                         if (res.status === 401 || res.status === 419) {
@@ -159,6 +161,11 @@
                         this.lastPolledAt = Date.now();
                         this.unreadCount = payload.unread_count ?? 0;
                         const incoming = Array.isArray(payload.notifications) ? payload.notifications : [];
+                        const nextSig = `${this.unreadCount}|${incoming[0]?.id ?? ''}|${incoming.filter(n => n.is_unread).length}`;
+                        const changed = page === 1 && nextSig !== this.lastNotifSignature;
+                        if (page === 1) {
+                            this.lastNotifSignature = nextSig;
+                        }
 
                         if (append) {
                             this.currentPage = payload.current_page ?? page;
@@ -176,6 +183,14 @@
                             this.currentPage = payload.current_page ?? page;
                             this.hasMore = Boolean(payload.has_more);
                             this.notifications = incoming;
+                        }
+                        if (changed) {
+                            window.dispatchEvent(new CustomEvent('leftoverlink-notifications-changed', {
+                                detail: {
+                                    unreadCount: this.unreadCount,
+                                    latestId: incoming[0]?.id ?? null,
+                                },
+                            }));
                         }
                     } catch (e) {
                         console.error('Failed to fetch notifications:', e);
