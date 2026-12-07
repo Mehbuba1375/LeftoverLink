@@ -608,4 +608,63 @@ class ActivityNotificationsAndFcmTest extends TestCase
             $capturedPayloads[1]['webpush']['fcm_options']['link'] ?? null
         );
     }
+
+    public function test_unauthenticated_401_guard_diagnostics_panel_and_sw_duplicate_guard(): void
+    {
+        // 1. Unauthenticated requests to notifications & FCM endpoints fail cleanly with 401 JSON
+        $this->getJson(route('notifications.index', ['page' => 1]))->assertStatus(401);
+        $this->postJson(route('fcm.tokens.store'), ['token' => 'unauth-token'])->assertStatus(401);
+
+        // Guest pages disable polling cleanly while authenticated pages stop polling on 401/419
+        $this->get(route('marketplace.index'))
+            ->assertStatus(200)
+            ->assertSee('isAuthenticated: false', false)
+            ->assertSee('stopPolling()', false);
+
+        $user = User::factory()->create(['role' => 'consumer']);
+        $this->actingAs($user)->get(route('marketplace.index'))
+            ->assertStatus(200)
+            ->assertSee('isAuthenticated: true', false)
+            ->assertSee("credentials: 'same-origin'", false)
+            ->assertSee('res.status === 401 || res.status === 419', false);
+
+        // 2. Profile page renders the 5 compact diagnostic statuses without leaking secrets/tokens
+        $this->actingAs($user)->get(route('profile.edit'))
+            ->assertStatus(200)
+            ->assertSee('Notification Diagnostics')
+            ->assertSee('Browser notification permission')
+            ->assertSee('Firebase configuration')
+            ->assertSee('Service worker')
+            ->assertSee('FCM token')
+            ->assertSee('Backend registration')
+            ->assertSee('getDiagnostics', false)
+            ->assertDontSee('Active on this browser. Your preference persists across logins.')
+            ->assertDontSee('Browser push notifications enabled for this device.');
+
+        // 3. Server credential diagnostics detects missing vs valid service-account credentials safely
+        config(['firebase.projects.app.credentials' => '/nonexistent/path/missing.json']);
+        $missingDiag = FcmPushService::serverCredentialDiagnostics();
+        $this->assertFalse($missingDiag['valid']);
+        $this->assertSame('file_not_found', $missingDiag['reason']);
+
+        config([
+            'firebase.web.project_id' => 'leftoverlink-f77e7',
+            'firebase.projects.app.credentials' => json_encode([
+                'type' => 'service_account',
+                'project_id' => 'leftoverlink-f77e7',
+                'private_key' => "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n",
+                'client_email' => 'firebase-adminsdk@leftoverlink-f77e7.iam.gserviceaccount.com',
+            ]),
+        ]);
+        $okDiag = FcmPushService::serverCredentialDiagnostics();
+        $this->assertTrue($okDiag['valid']);
+        $this->assertTrue($okDiag['project_id_matches_web']);
+        $this->assertArrayNotHasKey('private_key', $okDiag);
+
+        // 4. Service worker skips manual showNotification when payload.notification is already present
+        $swSource = file_get_contents(public_path('firebase-messaging-sw.js'));
+        $this->assertIsString($swSource);
+        $this->assertStringContainsString('if (payload && payload.notification)', $swSource);
+        $this->assertStringContainsString('self.registration.showNotification', $swSource);
+    }
 }

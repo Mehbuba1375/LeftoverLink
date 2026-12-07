@@ -62,33 +62,101 @@ class FcmPushService
     }
 
     /**
-     * Whether server-side Firebase Admin credentials are available on disk or inline JSON.
+     * Inspect server-side Firebase Admin credentials safely without exposing secrets.
      */
-    public static function hasServerCredentials(): bool
+    public static function serverCredentialDiagnostics(): array
     {
         $credentials = config('firebase.projects.app.credentials')
             ?: env('FIREBASE_CREDENTIALS')
             ?: env('GOOGLE_APPLICATION_CREDENTIALS');
 
+        $webProjectId = trim((string) config('firebase.web.project_id', ''));
+
         if (is_array($credentials)) {
-            return !empty($credentials['project_id']) && !empty($credentials['private_key']);
+            $valid = !empty($credentials['project_id']) && !empty($credentials['private_key']);
+            $credProjectId = trim((string) ($credentials['project_id'] ?? ''));
+
+            return [
+                'valid' => $valid,
+                'reason' => $valid ? 'ok' : 'invalid_array_credentials',
+                'source' => 'array',
+                'project_id_matches_web' => $webProjectId === '' || ($credProjectId !== '' && $credProjectId === $webProjectId),
+            ];
         }
 
         if (!is_string($credentials) || trim($credentials) === '') {
-            return false;
+            return [
+                'valid' => false,
+                'reason' => 'missing_credentials',
+                'source' => 'none',
+                'project_id_matches_web' => false,
+            ];
         }
 
         $trimmed = trim($credentials);
         if (str_starts_with($trimmed, '{')) {
             $decoded = json_decode($trimmed, true);
-            return is_array($decoded) && !empty($decoded['project_id']) && !empty($decoded['private_key']);
+            $valid = is_array($decoded) && !empty($decoded['project_id']) && !empty($decoded['private_key']);
+            $credProjectId = is_array($decoded) ? trim((string) ($decoded['project_id'] ?? '')) : '';
+
+            return [
+                'valid' => $valid,
+                'reason' => $valid ? 'ok' : 'invalid_inline_json',
+                'source' => 'inline_json',
+                'project_id_matches_web' => $webProjectId === '' || ($credProjectId !== '' && $credProjectId === $webProjectId),
+            ];
         }
 
-        if (is_file($trimmed)) {
-            return true;
+        $resolvedPath = is_file($trimmed) ? $trimmed : (is_file(base_path($trimmed)) ? base_path($trimmed) : null);
+        if ($resolvedPath === null) {
+            return [
+                'valid' => false,
+                'reason' => 'file_not_found',
+                'source' => 'file',
+                'file_basename' => basename($trimmed),
+                'project_id_matches_web' => false,
+            ];
         }
 
-        return is_file(base_path($trimmed));
+        $raw = @file_get_contents($resolvedPath);
+        if (!is_string($raw) || $raw === '') {
+            return [
+                'valid' => false,
+                'reason' => 'file_unreadable',
+                'source' => 'file',
+                'file_basename' => basename($resolvedPath),
+                'project_id_matches_web' => false,
+            ];
+        }
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || empty($decoded['project_id']) || empty($decoded['private_key']) || empty($decoded['client_email'])) {
+            return [
+                'valid' => false,
+                'reason' => 'invalid_service_account_json',
+                'source' => 'file',
+                'file_basename' => basename($resolvedPath),
+                'project_id_matches_web' => false,
+            ];
+        }
+
+        $credProjectId = trim((string) $decoded['project_id']);
+
+        return [
+            'valid' => true,
+            'reason' => 'ok',
+            'source' => 'file',
+            'file_basename' => basename($resolvedPath),
+            'project_id_matches_web' => $webProjectId === '' || $credProjectId === $webProjectId,
+        ];
+    }
+
+    /**
+     * Whether server-side Firebase Admin credentials are available on disk or inline JSON.
+     */
+    public static function hasServerCredentials(): bool
+    {
+        return self::serverCredentialDiagnostics()['valid'];
     }
 
     /**
@@ -145,22 +213,37 @@ class FcmPushService
                 ]));
             }
 
+            Log::info('[FcmPushService] Dispatching FCM multicast.', [
+                'user_id' => $recipient->id,
+                'type' => $type,
+                'token_count' => count($tokens),
+                'has_https_webpush_link' => $httpsLink !== null,
+            ]);
+
             $report = $messaging->sendMulticast($message, $tokens);
+
+            $staleTokens = array_values(array_unique(array_merge(
+                $report->unknownTokens(),
+                $report->invalidTokens()
+            )));
 
             Log::info('[FcmPushService] FCM multicast completed.', [
                 'user_id' => $recipient->id,
                 'type' => $type,
                 'success_count' => $report->successes()->count(),
                 'failure_count' => $report->failures()->count(),
+                'stale_removed_count' => count($staleTokens),
             ]);
 
             if ($report->hasFailures()) {
                 $failureReasons = [];
                 foreach ($report->failures()->getItems() as $failure) {
                     $target = (string) ($failure->target()?->value() ?? '');
+                    $error = $failure->error();
                     $failureReasons[] = [
                         'token_suffix' => $target !== '' ? '...' . substr($target, -8) : 'unknown',
-                        'error' => $failure->error()?->getMessage() ?? 'Unknown FCM error',
+                        'error_class' => $error ? class_basename($error) : 'Unknown',
+                        'error' => $error?->getMessage() ?? 'Unknown FCM error',
                     ];
                 }
 
@@ -172,11 +255,6 @@ class FcmPushService
                     'failures' => $failureReasons,
                 ]);
             }
-
-            $staleTokens = array_values(array_unique(array_merge(
-                $report->unknownTokens(),
-                $report->invalidTokens()
-            )));
 
             if (!empty($staleTokens)) {
                 FcmToken::where('user_id', $recipient->id)
@@ -233,14 +311,32 @@ class FcmPushService
             }
         }
 
-        if (!self::hasServerCredentials()) {
+        $diag = self::serverCredentialDiagnostics();
+        if (!$diag['valid']) {
+            Log::warning('[FcmPushService] Firebase Admin credentials check failed.', [
+                'reason' => $diag['reason'],
+                'source' => $diag['source'],
+                'file_basename' => $diag['file_basename'] ?? null,
+            ]);
             return null;
         }
 
+        if (!$diag['project_id_matches_web']) {
+            Log::warning('[FcmPushService] Firebase service-account project_id does not match FIREBASE_WEB_PROJECT_ID.', [
+                'source' => $diag['source'],
+            ]);
+        }
+
         try {
-            return app('firebase.messaging');
+            $messaging = app('firebase.messaging');
+            Log::info('[FcmPushService] Firebase Admin Messaging initialized.', [
+                'source' => $diag['source'],
+                'project_id_matches_web' => $diag['project_id_matches_web'],
+            ]);
+            return $messaging;
         } catch (\Throwable $e) {
             Log::warning('[FcmPushService] Unable to initialize Firebase Messaging.', [
+                'error_class' => class_basename($e),
                 'error' => $e->getMessage(),
             ]);
             return null;

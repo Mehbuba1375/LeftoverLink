@@ -190,12 +190,37 @@
         busy: false,
         statusMessage: '',
         statusError: '',
+        diagnostics: {
+            permission: (typeof window !== 'undefined' && 'Notification' in window) ? Notification.permission : 'unsupported',
+            webConfigured: {{ \App\Services\FcmPushService::isWebConfigured() ? 'true' : 'false' }},
+            serviceWorkerActive: false,
+            serviceWorkerState: 'checking',
+            hasFcmToken: false,
+            backendRegistration: 'not_registered',
+            lastError: null,
+        },
+        applyDiagnostics(diag) {
+            if (!diag) return;
+            this.diagnostics = { ...this.diagnostics, ...diag };
+            if (diag.permission) {
+                this.permission = diag.permission;
+            }
+        },
+        async refreshDiagnostics() {
+            if (window.leftoverLinkFcm && typeof window.leftoverLinkFcm.getDiagnostics === 'function') {
+                const diag = await window.leftoverLinkFcm.getDiagnostics();
+                this.applyDiagnostics(diag);
+            }
+        },
         async init() {
             window.addEventListener('leftoverlink-fcm-state-changed', (e) => {
                 if (e && e.detail) {
                     this.hasLocalToken = Boolean(e.detail.registered);
                     if (typeof e.detail.devicesCount === 'number') {
                         this.devicesCount = e.detail.devicesCount;
+                    }
+                    if (e.detail.diagnostics) {
+                        this.applyDiagnostics(e.detail.diagnostics);
                     }
                 }
             });
@@ -207,8 +232,12 @@
                     if (typeof state.devicesCount === 'number') {
                         this.devicesCount = state.devicesCount;
                     }
+                    if (state.diagnostics) {
+                        this.applyDiagnostics(state.diagnostics);
+                    }
                 }
             }
+            await this.refreshDiagnostics();
         },
         async enableNotifications() {
             this.statusMessage = '';
@@ -279,30 +308,77 @@
             <template x-if="supported && permission === 'denied'">
                 <p class="text-xs text-red-600 font-medium"
                    x-text="devicesCount > 0
-                       ? 'Browser notifications are enabled on your account, but notification permission is blocked in this browser. Allow notifications in your browser site settings to receive push alerts here.'
-                       : 'Browser notification permission is blocked. Enable notifications in your browser site settings if you want push alerts.'"></p>
+                       ? 'Browser notifications are enabled on your account, but notification permission is blocked in Chrome. Click the site settings icon next to the URL bar -> Site settings -> Notifications -> Allow, then reload this page.'
+                       : 'Browser notification permission is blocked in Chrome. Click the site settings icon next to the URL bar -> Site settings -> Notifications -> Allow, then reload this page.'"></p>
             </template>
 
             <template x-if="supported && permission !== 'denied'">
-                <div class="flex flex-wrap items-center gap-3">
-                    <button type="button"
-                            @click="enableNotifications()"
-                            :disabled="busy"
-                            class="px-5 py-2.5 bg-[#2E7D32] hover:bg-[#256928] disabled:opacity-60 text-white text-xs font-medium rounded-full shadow-xs transition-colors">
-                        <i class="fa-solid fa-bell mr-1.5"></i>
-                        <span x-text="hasLocalToken ? 'Refresh Push Notifications' : 'Enable Browser Notifications'"></span>
-                    </button>
+                <div class="w-full space-y-2">
+                    <p x-show="permission === 'default'" x-cloak class="text-xs text-[#666666]">
+                        Chrome notification permission is currently not enabled. Click <strong>Enable Browser Notifications</strong> and choose <strong>Allow</strong> when Chrome asks.
+                    </p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button type="button"
+                                @click="enableNotifications()"
+                                :disabled="busy"
+                                class="px-5 py-2.5 bg-[#2E7D32] hover:bg-[#256928] disabled:opacity-60 text-white text-xs font-medium rounded-full shadow-xs transition-colors">
+                            <i class="fa-solid fa-bell mr-1.5"></i>
+                            <span x-text="hasLocalToken ? 'Refresh Push Notifications' : 'Enable Browser Notifications'"></span>
+                        </button>
 
-                    <button type="button"
-                            x-show="hasLocalToken"
-                            x-cloak
-                            @click="disableNotifications()"
-                            :disabled="busy"
-                            class="px-5 py-2.5 bg-[#F5F5F5] hover:bg-gray-200 disabled:opacity-60 text-[#222222] text-xs font-medium rounded-full transition-colors">
-                        Disable on This Browser
-                    </button>
+                        <button type="button"
+                                x-show="hasLocalToken"
+                                x-cloak
+                                @click="disableNotifications()"
+                                :disabled="busy"
+                                class="px-5 py-2.5 bg-[#F5F5F5] hover:bg-gray-200 disabled:opacity-60 text-[#222222] text-xs font-medium rounded-full transition-colors">
+                            Disable on This Browser
+                        </button>
+                    </div>
                 </div>
             </template>
+        </div>
+
+        <div class="pt-3 border-t border-gray-100 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold uppercase tracking-wide text-[#666666]">Notification Diagnostics</span>
+                <button type="button" @click="refreshDiagnostics()" class="text-[11px] font-semibold text-[#2E7D32] hover:underline focus:outline-none">
+                    Check Status
+                </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">Browser notification permission</span>
+                    <span class="font-semibold"
+                          :class="permission === 'granted' ? 'text-[#2E7D32]' : (permission === 'denied' ? 'text-red-600' : 'text-amber-700')"
+                          x-text="permission === 'granted' ? 'Granted' : (permission === 'denied' ? 'Denied' : 'Not enabled')"></span>
+                </div>
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">Firebase configuration</span>
+                    <span class="font-semibold"
+                          :class="diagnostics.webConfigured ? 'text-[#2E7D32]' : 'text-red-600'"
+                          x-text="diagnostics.webConfigured ? 'Available' : 'Missing'"></span>
+                </div>
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">Service worker</span>
+                    <span class="font-semibold"
+                          :class="diagnostics.serviceWorkerActive ? 'text-[#2E7D32]' : 'text-amber-700'"
+                          x-text="diagnostics.serviceWorkerActive ? 'Active' : 'Not active'"></span>
+                </div>
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">FCM token</span>
+                    <span class="font-semibold"
+                          :class="diagnostics.hasFcmToken ? 'text-[#2E7D32]' : 'text-amber-700'"
+                          x-text="diagnostics.hasFcmToken ? 'Registered' : 'Not registered'"></span>
+                </div>
+                <div class="px-3 py-2 rounded-lg bg-[#F9FAFB] border border-gray-100 flex items-center justify-between gap-2">
+                    <span class="text-[#666666]">Backend registration</span>
+                    <span class="font-semibold"
+                          :class="diagnostics.backendRegistration === 'successful' ? 'text-[#2E7D32]' : (diagnostics.backendRegistration === 'failed' ? 'text-red-600' : 'text-amber-700')"
+                          x-text="diagnostics.backendRegistration === 'successful' ? 'Successful' : (diagnostics.backendRegistration === 'failed' ? 'Failed' : 'Not registered')"></span>
+                </div>
+            </div>
+            <p x-show="diagnostics.lastError" x-cloak class="text-[11px] text-red-600 font-medium" x-text="'Diagnostic note: ' + diagnostics.lastError"></p>
         </div>
 
         <p x-show="statusMessage" x-cloak class="text-xs text-[#2E7D32] font-medium" x-text="statusMessage"></p>

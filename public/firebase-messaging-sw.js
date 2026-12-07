@@ -47,11 +47,14 @@ if (config && typeof firebase !== 'undefined') {
     const messaging = firebase.messaging();
 
     messaging.onBackgroundMessage((payload) => {
-        const data = (payload && payload.data) ? payload.data : {};
-        const notification = (payload && payload.notification) ? payload.notification : {};
+        // Firebase Messaging 10.14.1 automatically displays payloads that include a `notification` block.
+        if (payload && payload.notification) {
+            return;
+        }
 
-        const title = notification.title || data.title || 'LeftoverLink';
-        const body = notification.body || data.body || 'You have a new update.';
+        const data = (payload && payload.data) ? payload.data : {};
+        const title = data.title || 'LeftoverLink';
+        const body = data.body || 'You have a new update.';
         const actionUrl = data.action_url || '/';
 
         return self.registration.showNotification(title, {

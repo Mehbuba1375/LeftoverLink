@@ -94,9 +94,18 @@
                 notifications: {{ \Illuminate\Support\Js::from($initialNotifications) }},
                 currentPage: 1,
                 hasMore: {{ $initialHasMore ? 'true' : 'false' }},
+                stopPolling() {
+                    this.pollStopped = true;
+                    if (this.pollTimerId) {
+                        window.clearInterval(this.pollTimerId);
+                        this.pollTimerId = null;
+                    }
+                },
                 initNotifications() {
                     window.addEventListener('leftoverlink-notification-received', () => {
-                        this.fetchNotifications(1, false, true);
+                        if (this.isAuthenticated && !this.pollStopped) {
+                            this.fetchNotifications(1, false, true);
+                        }
                     });
 
                     if (!this.isAuthenticated) {
@@ -124,7 +133,7 @@
                 },
                 async toggle() {
                     this.open = !this.open;
-                    if (this.open && this.isAuthenticated) {
+                    if (this.open && this.isAuthenticated && !this.pollStopped) {
                         await this.fetchNotifications(1, false, false);
                     }
                 },
@@ -138,14 +147,11 @@
                     }
                     try {
                         const res = await fetch(`{{ route('notifications.index') }}?page=${page}`, {
+                            credentials: 'same-origin',
                             headers: { 'Accept': 'application/json' }
                         });
                         if (res.status === 401 || res.status === 419) {
-                            this.pollStopped = true;
-                            if (this.pollTimerId) {
-                                window.clearInterval(this.pollTimerId);
-                                this.pollTimerId = null;
-                            }
+                            this.stopPolling();
                             return;
                         }
                         if (!res.ok) return;
@@ -187,12 +193,17 @@
                         try {
                             const res = await fetch(`/notifications/${item.id}/read`, {
                                 method: 'POST',
+                                credentials: 'same-origin',
                                 headers: {
                                     'X-CSRF-TOKEN': '{{ csrf_token() }}',
                                     'Accept': 'application/json',
                                     'Content-Type': 'application/json'
                                 }
                             });
+                            if (res.status === 401 || res.status === 419) {
+                                this.stopPolling();
+                                return;
+                            }
                             if (res.ok) {
                                 const payload = await res.json();
                                 item.is_unread = false;
@@ -211,12 +222,17 @@
                     try {
                         const res = await fetch(`{{ route('notifications.read-all') }}`, {
                             method: 'POST',
+                            credentials: 'same-origin',
                             headers: {
                                 'X-CSRF-TOKEN': '{{ csrf_token() }}',
                                 'Accept': 'application/json',
                                 'Content-Type': 'application/json'
                             }
                         });
+                        if (res.status === 401 || res.status === 419) {
+                            this.stopPolling();
+                            return;
+                        }
                         if (res.ok) {
                             this.unreadCount = 0;
                             this.notifications = this.notifications.map(n => ({ ...n, is_unread: false }));

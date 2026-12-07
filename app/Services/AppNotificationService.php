@@ -48,10 +48,20 @@ class AppNotificationService
         }
 
         try {
-            $hasTokens = FcmToken::where('user_id', $recipient->id)->exists();
-            if (!$hasTokens) {
+            $tokenCount = FcmToken::where('user_id', $recipient->id)->count();
+            if ($tokenCount === 0) {
+                Log::info('[AppNotificationService] Skipped FCM push — recipient has no registered FCM tokens.', [
+                    'user_id' => $recipient->id,
+                    'type' => $type,
+                ]);
                 return;
             }
+
+            Log::info('[AppNotificationService] Dispatching FCM push notification.', [
+                'user_id' => $recipient->id,
+                'type' => $type,
+                'token_count' => $tokenCount,
+            ]);
 
             SendFcmPushNotificationJob::dispatchSync(
                 userId: $recipient->id,

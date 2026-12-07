@@ -1093,6 +1093,62 @@
                 let registeredTokenHashes = {{ \Illuminate\Support\Js::from(\App\Services\FcmPushService::registeredTokenHashesForUser(auth()->user())) }};
                 let messagingInstance = null;
                 let syncInFlightPromise = null;
+                let diagnosticsState = {
+                    permission: ('Notification' in window) ? Notification.permission : 'unsupported',
+                    webConfigured: Boolean(webConfig && webConfig.apiKey && webConfig.projectId && webConfig.messagingSenderId && webConfig.appId && webConfig.vapidKey),
+                    serviceWorkerSupported: ('serviceWorker' in navigator),
+                    serviceWorkerRegistered: false,
+                    serviceWorkerActive: false,
+                    serviceWorkerState: 'not_registered',
+                    serviceWorkerScope: null,
+                    hasPushSubscription: false,
+                    hasFcmToken: false,
+                    backendRegistration: registeredTokenHashes.length > 0 ? 'not_registered' : 'not_registered',
+                    activeDevicesCount: registeredTokenHashes.length,
+                    lastError: null,
+                };
+
+                async function refreshDiagnosticsSnapshot(overrides = {}) {
+                    diagnosticsState.permission = ('Notification' in window) ? Notification.permission : 'unsupported';
+                    diagnosticsState.webConfigured = Boolean(webConfig && webConfig.apiKey && webConfig.projectId && webConfig.messagingSenderId && webConfig.appId && webConfig.vapidKey);
+                    diagnosticsState.serviceWorkerSupported = ('serviceWorker' in navigator);
+
+                    if ('serviceWorker' in navigator) {
+                        try {
+                            const reg = await navigator.serviceWorker.getRegistration('/');
+                            diagnosticsState.serviceWorkerRegistered = Boolean(reg);
+                            diagnosticsState.serviceWorkerScope = reg ? reg.scope : null;
+                            if (reg && reg.active) {
+                                diagnosticsState.serviceWorkerState = reg.active.state || 'activated';
+                                diagnosticsState.serviceWorkerActive = reg.active.state === 'activated';
+                            } else if (reg && reg.waiting) {
+                                diagnosticsState.serviceWorkerState = 'waiting';
+                                diagnosticsState.serviceWorkerActive = false;
+                            } else if (reg && reg.installing) {
+                                diagnosticsState.serviceWorkerState = 'installing';
+                                diagnosticsState.serviceWorkerActive = false;
+                            } else {
+                                diagnosticsState.serviceWorkerState = 'not_registered';
+                                diagnosticsState.serviceWorkerActive = false;
+                            }
+
+                            if (reg && reg.pushManager && typeof reg.pushManager.getSubscription === 'function') {
+                                const sub = await reg.pushManager.getSubscription();
+                                diagnosticsState.hasPushSubscription = Boolean(sub);
+                            } else {
+                                diagnosticsState.hasPushSubscription = false;
+                            }
+                        } catch (e) {
+                            diagnosticsState.serviceWorkerRegistered = false;
+                            diagnosticsState.serviceWorkerActive = false;
+                            diagnosticsState.serviceWorkerState = 'error';
+                            diagnosticsState.hasPushSubscription = false;
+                        }
+                    }
+
+                    Object.assign(diagnosticsState, overrides);
+                    return { ...diagnosticsState };
+                }
 
                 async function sha256Hex(value) {
                     if (!value || !window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
@@ -1120,17 +1176,28 @@
                     return localStorage.getItem(STORAGE_KEY) === token;
                 }
 
-                function notifyFcmState(registered, devicesCount = null) {
+                async function notifyFcmState(registered, devicesCount = null, overrides = {}) {
+                    const count = typeof devicesCount === 'number' ? devicesCount : registeredTokenHashes.length;
+                    const diag = await refreshDiagnosticsSnapshot({
+                        activeDevicesCount: count,
+                        ...overrides,
+                    });
                     window.dispatchEvent(new CustomEvent('leftoverlink-fcm-state-changed', {
                         detail: {
                             registered: Boolean(registered),
-                            devicesCount: typeof devicesCount === 'number' ? devicesCount : registeredTokenHashes.length,
+                            devicesCount: count,
+                            diagnostics: diag,
                         },
                     }));
                 }
 
                 function getMessaging() {
-                    if (!webConfig || typeof firebase === 'undefined') return null;
+                    if (!webConfig || typeof firebase === 'undefined') {
+                        diagnosticsState.lastError = !webConfig
+                            ? 'Firebase Web SDK configuration is missing in environment.'
+                            : 'Firebase Web SDK failed to load.';
+                        return null;
+                    }
                     if (!firebase.apps.length) {
                         firebase.initializeApp({
                             apiKey: webConfig.apiKey,
@@ -1144,7 +1211,15 @@
                     if (!messagingInstance && firebase.messaging.isSupported && firebase.messaging.isSupported()) {
                         messagingInstance = firebase.messaging();
                     } else if (!messagingInstance && typeof firebase.messaging === 'function') {
-                        try { messagingInstance = firebase.messaging(); } catch (e) { return null; }
+                        try {
+                            messagingInstance = firebase.messaging();
+                        } catch (e) {
+                            diagnosticsState.lastError = (e && e.message) ? e.message : 'Firebase Messaging is unsupported in this browser.';
+                            return null;
+                        }
+                    }
+                    if (!messagingInstance) {
+                        diagnosticsState.lastError = 'Firebase Messaging is not supported in this browser context.';
                     }
                     return messagingInstance;
                 }
@@ -1164,7 +1239,7 @@
                         updateViaCache: 'none',
                     });
                     const readyRegistration = await navigator.serviceWorker.ready;
-                    return readyRegistration || registration;
+                    return (readyRegistration && readyRegistration.active) ? readyRegistration : registration;
                 }
 
                 async function syncTokenToServer(token, previousToken = null) {
@@ -1280,25 +1355,40 @@
 
                 async function runSyncExistingRegistration() {
                     if (!webConfig || !('Notification' in window) || !('serviceWorker' in navigator)) {
-                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                        await notifyFcmState(false, registeredTokenHashes.length, {
+                            hasFcmToken: false,
+                            backendRegistration: 'not_registered',
+                        });
+                        return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                     }
 
                     if (registeredTokenHashes.length === 0) {
                         localStorage.removeItem(STORAGE_KEY);
-                        notifyFcmState(false, 0);
-                        return { registered: false, devicesCount: 0 };
+                        await notifyFcmState(false, 0, {
+                            hasFcmToken: false,
+                            backendRegistration: 'not_registered',
+                            lastError: null,
+                        });
+                        return { registered: false, devicesCount: 0, diagnostics: { ...diagnosticsState } };
                     }
 
                     if (Notification.permission !== 'granted') {
-                        notifyFcmState(false, registeredTokenHashes.length);
-                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                        await notifyFcmState(false, registeredTokenHashes.length, {
+                            hasFcmToken: false,
+                            backendRegistration: 'not_registered',
+                        });
+                        return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                     }
 
                     try {
                         const messaging = getMessaging();
                         const registration = await registerServiceWorker();
                         if (!messaging || !registration) {
-                            return { registered: false, devicesCount: registeredTokenHashes.length };
+                            await notifyFcmState(false, registeredTokenHashes.length, {
+                                hasFcmToken: false,
+                                backendRegistration: 'not_registered',
+                            });
+                            return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                         }
 
                         const tokenOptions = { serviceWorkerRegistration: registration };
@@ -1306,16 +1396,24 @@
                         const currentToken = await messaging.getToken(tokenOptions);
 
                         if (!currentToken) {
-                            notifyFcmState(false, registeredTokenHashes.length);
-                            return { registered: false, devicesCount: registeredTokenHashes.length };
+                            await notifyFcmState(false, registeredTokenHashes.length, {
+                                hasFcmToken: false,
+                                backendRegistration: 'not_registered',
+                                lastError: 'Firebase did not return an FCM registration token.',
+                            });
+                            return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                         }
 
                         const owned = await isTokenOwnedByCurrentUser(currentToken);
                         if (owned) {
                             localStorage.setItem(STORAGE_KEY, currentToken);
                             attachForegroundListener(messaging);
-                            notifyFcmState(true, registeredTokenHashes.length);
-                            return { registered: true, devicesCount: registeredTokenHashes.length };
+                            await notifyFcmState(true, registeredTokenHashes.length, {
+                                hasFcmToken: true,
+                                backendRegistration: 'successful',
+                                lastError: null,
+                            });
+                            return { registered: true, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                         }
 
                         // Only refresh if this SAME user previously registered this browser token and FCM rotated it
@@ -1325,18 +1423,39 @@
                             if (updated && !updated.__error) {
                                 attachForegroundListener(messaging);
                                 const count = updated.active_devices_count ?? registeredTokenHashes.length;
-                                notifyFcmState(true, count);
-                                return { registered: true, devicesCount: count };
+                                await notifyFcmState(true, count, {
+                                    hasFcmToken: true,
+                                    backendRegistration: 'successful',
+                                    lastError: null,
+                                });
+                                return { registered: true, devicesCount: count, diagnostics: { ...diagnosticsState } };
                             }
+                            await notifyFcmState(false, registeredTokenHashes.length, {
+                                hasFcmToken: true,
+                                backendRegistration: 'failed',
+                                lastError: (updated && updated.message) ? updated.message : 'Failed to refresh rotated FCM token on the server.',
+                            });
+                            return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                         }
 
                         // Browser token is not registered to this authenticated user; never reassign another user's token automatically
                         localStorage.removeItem(STORAGE_KEY);
-                        notifyFcmState(false, registeredTokenHashes.length);
-                        return { registered: false, devicesCount: registeredTokenHashes.length };
+                        await notifyFcmState(false, registeredTokenHashes.length, {
+                            hasFcmToken: false,
+                            backendRegistration: 'not_registered',
+                            lastError: null,
+                        });
+                        return { registered: false, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                     } catch (e) {
                         console.warn('Silent FCM token sync skipped:', e);
-                        return { registered: Boolean(localStorage.getItem(STORAGE_KEY)) && registeredTokenHashes.length > 0 && Notification.permission === 'granted', devicesCount: registeredTokenHashes.length };
+                        const errMsg = (e && e.message) ? e.message : 'FCM token synchronization failed.';
+                        const fallbackRegistered = Boolean(localStorage.getItem(STORAGE_KEY)) && registeredTokenHashes.length > 0 && Notification.permission === 'granted';
+                        await notifyFcmState(fallbackRegistered, registeredTokenHashes.length, {
+                            hasFcmToken: fallbackRegistered,
+                            backendRegistration: fallbackRegistered ? 'successful' : 'failed',
+                            lastError: errMsg,
+                        });
+                        return { registered: fallbackRegistered, devicesCount: registeredTokenHashes.length, diagnostics: { ...diagnosticsState } };
                     }
                 }
 
@@ -1357,28 +1476,41 @@
                             && Array.isArray(registeredTokenHashes)
                             && registeredTokenHashes.length > 0;
                     },
+                    async getDiagnostics() {
+                        return refreshDiagnosticsSnapshot();
+                    },
                     syncExistingRegistration,
                     async enable() {
                         if (!webConfig) {
-                            return { ok: false, message: 'Firebase web push configuration is not configured yet in the environment.' };
+                            const msg = 'Firebase web push configuration is not configured yet in the environment.';
+                            await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                            return { ok: false, message: msg };
                         }
                         if (!webConfig.vapidKey) {
-                            return { ok: false, message: 'Firebase Web Push VAPID public key (FIREBASE_WEB_VAPID_KEY) is not configured in the environment.' };
+                            const msg = 'Firebase Web Push VAPID public key (FIREBASE_WEB_VAPID_KEY) is not configured in the environment.';
+                            await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                            return { ok: false, message: msg };
                         }
                         if (!('Notification' in window) || !('serviceWorker' in navigator)) {
-                            return { ok: false, message: 'Browser push notifications are not supported.' };
+                            const msg = 'Browser push notifications are not supported.';
+                            await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                            return { ok: false, message: msg };
                         }
                         const permission = (Notification.permission === 'granted')
                             ? 'granted'
                             : await Notification.requestPermission();
                         if (permission !== 'granted') {
-                            return { ok: false, message: 'Browser notification permission was not granted.' };
+                            const msg = 'Browser notification permission was not granted.';
+                            await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                            return { ok: false, message: msg };
                         }
                         try {
                             const messaging = getMessaging();
                             const registration = await registerServiceWorker();
                             if (!messaging || !registration) {
-                                return { ok: false, message: 'Unable to initialize Firebase Messaging service worker.' };
+                                const msg = diagnosticsState.lastError || 'Unable to initialize Firebase Messaging service worker.';
+                                await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                                return { ok: false, message: msg };
                             }
                             attachForegroundListener(messaging);
                             const tokenOptions = {
@@ -1387,7 +1519,9 @@
                             };
                             const token = await messaging.getToken(tokenOptions);
                             if (!token) {
-                                return { ok: false, message: 'Failed to obtain FCM registration token.' };
+                                const msg = 'Failed to obtain FCM registration token.';
+                                await notifyFcmState(false, registeredTokenHashes.length, { hasFcmToken: false, backendRegistration: 'not_registered', lastError: msg });
+                                return { ok: false, message: msg };
                             }
                             const previousStoredToken = localStorage.getItem(STORAGE_KEY);
                             const previousToken = (previousStoredToken && previousStoredToken !== token && await isTokenOwnedByCurrentUser(previousStoredToken))
@@ -1395,21 +1529,37 @@
                                 : null;
                             const saved = await syncTokenToServer(token, previousToken);
                             if (!saved || saved.__error) {
+                                const msg = (saved && saved.message) ? saved.message : 'Failed to save browser notification token on the server.';
+                                await notifyFcmState(false, registeredTokenHashes.length, {
+                                    hasFcmToken: true,
+                                    backendRegistration: 'failed',
+                                    lastError: msg,
+                                });
                                 return {
                                     ok: false,
-                                    message: (saved && saved.message) ? saved.message : 'Failed to save browser notification token on the server.',
+                                    message: msg,
                                 };
                             }
                             const count = saved.active_devices_count ?? registeredTokenHashes.length;
-                            notifyFcmState(true, count);
+                            await notifyFcmState(true, count, {
+                                hasFcmToken: true,
+                                backendRegistration: 'successful',
+                                lastError: null,
+                            });
                             return {
                                 ok: true,
                                 activeDevicesCount: count,
                             };
                         } catch (e) {
+                            const msg = (e && e.message) ? e.message : 'Unable to register browser push notifications.';
+                            await notifyFcmState(false, registeredTokenHashes.length, {
+                                hasFcmToken: false,
+                                backendRegistration: 'failed',
+                                lastError: msg,
+                            });
                             return {
                                 ok: false,
-                                message: (e && e.message) ? e.message : 'Unable to register browser push notifications.',
+                                message: msg,
                             };
                         }
                     },
@@ -1433,7 +1583,11 @@
                         }
                         if (!existingToken) {
                             localStorage.removeItem(STORAGE_KEY);
-                            notifyFcmState(false, registeredTokenHashes.length);
+                            await notifyFcmState(false, registeredTokenHashes.length, {
+                                hasFcmToken: false,
+                                backendRegistration: 'not_registered',
+                                lastError: null,
+                            });
                             return { ok: true, active_devices_count: registeredTokenHashes.length };
                         }
                         const existingHash = await sha256Hex(existingToken);
@@ -1452,7 +1606,11 @@
                         }
                         const data = res.ok ? await res.json() : { ok: false };
                         const count = typeof data.active_devices_count === 'number' ? data.active_devices_count : registeredTokenHashes.length;
-                        notifyFcmState(false, count);
+                        await notifyFcmState(false, count, {
+                            hasFcmToken: false,
+                            backendRegistration: 'not_registered',
+                            lastError: null,
+                        });
                         return data;
                     },
                 };
