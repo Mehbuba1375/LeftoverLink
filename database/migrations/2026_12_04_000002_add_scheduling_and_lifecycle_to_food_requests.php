@@ -13,21 +13,58 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::table('food_requests', function (Blueprint $table) {
-            $table->string('status', 50)->default('pending')->change();
-            $table->boolean('stock_deducted')->default(false)->after('quantity');
-            $table->date('preferred_pickup_date')->nullable()->after('notes');
-            $table->time('preferred_pickup_time')->nullable()->after('preferred_pickup_date');
-            $table->date('proposed_pickup_date')->nullable()->after('preferred_pickup_time');
-            $table->time('proposed_pickup_time')->nullable()->after('proposed_pickup_date');
-            $table->date('approved_pickup_date')->nullable()->after('proposed_pickup_time');
-            $table->time('approved_pickup_time')->nullable()->after('approved_pickup_date');
-            $table->string('pickup_schedule_status', 30)->default('pending')->after('approved_pickup_time');
-            $table->timestamp('schedule_proposed_at')->nullable()->after('pickup_schedule_status');
-            $table->timestamp('ready_at')->nullable()->after('approved_at');
-            $table->timestamp('completed_at')->nullable()->after('ready_at');
-            $table->timestamp('cancelled_at')->nullable()->after('rejected_at');
-        });
+        $driver = DB::getDriverName();
+
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            if (!Schema::hasColumn('food_requests', 'status_tmp')) {
+                Schema::table('food_requests', function (Blueprint $table) {
+                    $table->string('status_tmp', 50)->default('pending')->after('quantity');
+                });
+            }
+
+            DB::table('food_requests')->update([
+                'status_tmp' => DB::raw('CAST(`status` AS CHAR)'),
+            ]);
+
+            Schema::table('food_requests', function (Blueprint $table) {
+                $table->dropColumn('status');
+            });
+
+            Schema::table('food_requests', function (Blueprint $table) {
+                $table->renameColumn('status_tmp', 'status');
+            });
+
+            Schema::table('food_requests', function (Blueprint $table) {
+                $table->boolean('stock_deducted')->default(false)->after('quantity');
+                $table->date('preferred_pickup_date')->nullable()->after('notes');
+                $table->time('preferred_pickup_time')->nullable()->after('preferred_pickup_date');
+                $table->date('proposed_pickup_date')->nullable()->after('preferred_pickup_time');
+                $table->time('proposed_pickup_time')->nullable()->after('proposed_pickup_date');
+                $table->date('approved_pickup_date')->nullable()->after('proposed_pickup_time');
+                $table->time('approved_pickup_time')->nullable()->after('approved_pickup_date');
+                $table->string('pickup_schedule_status', 30)->default('pending')->after('approved_pickup_time');
+                $table->timestamp('schedule_proposed_at')->nullable()->after('pickup_schedule_status');
+                $table->timestamp('ready_at')->nullable()->after('approved_at');
+                $table->timestamp('completed_at')->nullable()->after('ready_at');
+                $table->timestamp('cancelled_at')->nullable()->after('rejected_at');
+            });
+        } else {
+            Schema::table('food_requests', function (Blueprint $table) {
+                $table->string('status', 50)->default('pending')->change();
+                $table->boolean('stock_deducted')->default(false)->after('quantity');
+                $table->date('preferred_pickup_date')->nullable()->after('notes');
+                $table->time('preferred_pickup_time')->nullable()->after('preferred_pickup_date');
+                $table->date('proposed_pickup_date')->nullable()->after('preferred_pickup_time');
+                $table->time('proposed_pickup_time')->nullable()->after('proposed_pickup_date');
+                $table->date('approved_pickup_date')->nullable()->after('proposed_pickup_time');
+                $table->time('approved_pickup_time')->nullable()->after('approved_pickup_date');
+                $table->string('pickup_schedule_status', 30)->default('pending')->after('approved_pickup_time');
+                $table->timestamp('schedule_proposed_at')->nullable()->after('pickup_schedule_status');
+                $table->timestamp('ready_at')->nullable()->after('approved_at');
+                $table->timestamp('completed_at')->nullable()->after('ready_at');
+                $table->timestamp('cancelled_at')->nullable()->after('rejected_at');
+            });
+        }
 
         // Historical approved requests already decremented food stock when approved.
         DB::table('food_requests')

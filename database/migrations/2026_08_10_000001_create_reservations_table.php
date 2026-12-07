@@ -23,6 +23,9 @@ return new class extends Migration
             $table->timestamp('cancelled_at')->nullable();
             $table->text('notes')->nullable();
             $table->timestamps();
+
+            // Temporary composite unique index; removed by the later migration.
+            $table->unique(['user_id', 'food_id', 'status'], 'unique_active_reservation');
         });
     }
 

@@ -99,7 +99,7 @@
                         {{-- Food Image Banner --}}
                         <div class="relative h-40 bg-gray-100 shrink-0 overflow-hidden">
                             @if($req->food && $req->food->image)
-                                <img src="{{ asset('storage/' . $req->food->image) }}" alt="{{ $req->food->food_name }}" class="w-full h-full object-cover">
+                                <img src="{{ $req->food->image_url }}" alt="{{ $req->food->food_name }}" class="w-full h-full object-cover">
                             @else
                                 <div class="w-full h-full flex items-center justify-center text-gray-400 bg-[#F5F5F5]">
                                     <i class="fa-solid fa-image text-3xl"></i>

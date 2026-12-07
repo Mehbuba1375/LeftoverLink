@@ -155,7 +155,7 @@
                                         <div class="flex items-center gap-3">
                                             <div class="w-10 h-10 rounded-lg bg-gray-100 overflow-hidden shrink-0">
                                                 @if($reservation->food && $reservation->food->image)
-                                                    <img src="{{ asset('storage/' . $reservation->food->image) }}" alt="{{ $reservation->food->food_name }}" class="w-full h-full object-cover">
+                                                    <img src="{{ $reservation->food->image_url }}" alt="{{ $reservation->food->food_name }}" class="w-full h-full object-cover">
                                                 @else
                                                     <div class="w-full h-full flex items-center justify-center text-gray-400">
                                                         <i class="fa-solid fa-image text-xs"></i>
@@ -462,7 +462,7 @@
                                         <div class="flex items-center gap-3">
                                             <div class="w-10 h-10 rounded-lg bg-gray-100 overflow-hidden shrink-0">
                                                 @if($req->food && $req->food->image)
-                                                    <img src="{{ asset('storage/' . $req->food->image) }}" alt="{{ $req->food->food_name }}" class="w-full h-full object-cover">
+                                                    <img src="{{ $req->food->image_url }}" alt="{{ $req->food->food_name }}" class="w-full h-full object-cover">
                                                 @else
                                                     <div class="w-full h-full flex items-center justify-center text-gray-400">
                                                         <i class="fa-solid fa-image text-xs"></i>

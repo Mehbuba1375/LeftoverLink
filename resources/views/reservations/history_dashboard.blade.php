@@ -125,7 +125,7 @@
                             {{-- Food Image Banner --}}
                             <div class="relative h-44 bg-gray-100 shrink-0 overflow-hidden">
                                 @if($res->food && $res->food->image)
-                                    <img src="{{ asset('storage/' . $res->food->image) }}" alt="{{ $res->food->food_name }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
+                                    <img src="{{ $res->food->image_url }}" alt="{{ $res->food->food_name }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
                                 @else
                                     <div class="w-full h-full flex items-center justify-center text-gray-400 bg-gray-50">
                                         <i class="fa-solid fa-utensils text-4xl"></i>

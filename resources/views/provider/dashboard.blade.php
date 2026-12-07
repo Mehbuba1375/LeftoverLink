@@ -76,7 +76,7 @@
                     <!-- Image Banner (Cover fit, rounded top corners) -->
                     <div class="relative h-44 bg-gray-100 shrink-0 overflow-hidden">
                         @if($item->image)
-                            <img src="{{ asset('storage/' . $item->image) }}" alt="{{ $item->food_name }}" class="w-full h-full object-cover rounded-t-xl">
+                            <img src="{{ $item->image_url }}" alt="{{ $item->food_name }}" class="w-full h-full object-cover rounded-t-xl">
                         @else
                             <div class="w-full h-full flex items-center justify-center text-gray-400 bg-[#F5F5F5]"><i class="fa-solid fa-image text-3xl"></i></div>
                         @endif
